@@ -20,7 +20,8 @@ const browser = await puppeteer.launch({
   headless: process.env.HEADED === '1' ? false : 'new',
   args: ['--no-sandbox', '--disable-dev-shm-usage',
     '--disable-blink-features=AutomationControlled', '--lang=en-US',
-    ...(process.env.PROXY_SERVER ? [`--proxy-server=${process.env.PROXY_SERVER}`] : [])]
+    ...(process.env.PROXY_SERVER ? [`--proxy-server=${process.env.PROXY_SERVER}`] : []),
+    ...(process.env.EXTRA_ARGS ? process.env.EXTRA_ARGS.split(' ') : [])]
 });
 const page = await browser.newPage();
 await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36');
