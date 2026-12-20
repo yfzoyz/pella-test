@@ -181,6 +181,8 @@ def main():
         return 1
     for idx, node in enumerate(nodes[:MAX_TRIES], 1):
         print(f"[INFO] 尝试节点 {idx}/{min(MAX_TRIES, len(nodes))}: {node['name']}")
+        with open(tried_file, "a") as f:
+            f.write(node["name"] + "\n")
         try:
             if try_node(node):
                 env_file = os.environ.get("GITHUB_ENV")
