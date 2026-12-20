@@ -15,6 +15,42 @@ if (!link) { console.error('SHORT_LINK 未设置'); process.exit(1); }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const AD_HOSTS = /(taboola|outbrain|doubleclick|googlesyndication|googleadservices|adsterra|propellerads|popads|popcash|exoclick|juicyads|trafficjunky|hilltopads|clickadu|admaven|adcash|mgid|revcontent|zergnet|content\.ad|amazon-adsystem)/i;
 
+
+// CapSolver Turnstile 求解 (可选): 设 CAPSOLVER_KEY secret 后启用, 无 key 时行为不变
+// 价格约 $1.20/1000 次, 成功才计费; token 只注入页面, 不打日志
+let solverTriedFor = '';
+async function solveTurnstile(pageUrl, sitekey) {
+  const key = process.env.CAPSOLVER_KEY;
+  if (!key || !sitekey) return null;
+  const sig = pageUrl + '|' + sitekey;
+  if (solverTriedFor === sig) return null;
+  solverTriedFor = sig;
+  console.log('capsolver: createTask sitekey=' + sitekey.slice(0, 12) + '...');
+  try {
+    const r = await fetch('https://api.capsolver.com/createTask', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ clientKey: key, task: { type: 'AntiTurnstileTaskProxyLess', websiteURL: pageUrl, websiteKey: sitekey } })
+    });
+    const j = await r.json();
+    if (j.errorId) { console.log('capsolver createTask error:', j.errorCode || j.errorId); return null; }
+    for (let i = 0; i < 40; i++) {
+      await sleep(3000);
+      const r2 = await fetch('https://api.capsolver.com/getTaskResult', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ clientKey: key, taskId: j.taskId })
+      });
+      const j2 = await r2.json();
+      if (j2.status === 'ready' && j2.solution?.token) {
+        console.log('capsolver: token ready len=' + j2.solution.token.length);
+        return j2.solution.token;
+      }
+      if (j2.errorId) { console.log('capsolver getTaskResult error:', j2.errorCode || j2.errorId); return null; }
+    }
+    console.log('capsolver: timeout');
+  } catch (e) { console.log('capsolver exception:', e.message.slice(0, 120)); }
+  return null;
+}
+
 const browser = await puppeteer.launch({
   executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome',
   headless: process.env.HEADED === '1' ? false : 'new',
@@ -96,7 +132,15 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
     const hidden = [...document.querySelectorAll('form input[type=hidden]')].slice(0, 15)
       .map(i => `${i.name}=${String(i.value).slice(0, 40)}`);
     const bodyText = document.body ? document.body.innerText.replace(/\s+/g, ' ').slice(0, 300) : '';
-    return { btns, forms, turnstile, bodyText, iframes, captchaEls, hidden, tsTokenLen: tsToken.length };
+    const tsEl = document.querySelector('.cf-turnstile[data-sitekey], [data-sitekey]');
+    let sitekey = tsEl?.getAttribute('data-sitekey') || '';
+    if (!sitekey) {
+      for (const f of document.querySelectorAll('iframe')) {
+        const m = (f.src || '').match(/[?&](?:k|sitekey)=(0x[0-9A-Za-z_-]+)/) || (f.src || '').match(/(0x4[0-9A-Za-z_-]{10,})/);
+        if (m) { sitekey = m[1]; break; }
+      }
+    }
+    return { btns, forms, turnstile, bodyText, iframes, captchaEls, hidden, tsTokenLen: tsToken.length, sitekey };
   }).catch(e => ({ error: e.message.slice(0, 100) }));
 
   const title = await page.title().catch(() => '');
@@ -110,8 +154,28 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
     for (const h of (info.hidden || [])) console.log('  hidden', h);
   }
 
+  // Turnstile 无 token 时先求解注入, 不空提交 (空 token 提交必被拒)
+  if (info.turnstile && !info.tsTokenLen && process.env.CAPSOLVER_KEY) {
+    const token = await solveTurnstile(url, info.sitekey);
+    if (token) {
+      const injected = await page.evaluate((tok) => {
+        let n = 0;
+        for (const i of document.querySelectorAll('input[name="cf-turnstile-response"], textarea[name="cf-turnstile-response"]')) {
+          i.value = tok; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); n++;
+        }
+        const el = document.querySelector('.cf-turnstile');
+        const cb = el?.getAttribute('data-callback');
+        if (cb && typeof window[cb] === 'function') { try { window[cb](tok); } catch {} }
+        return n;
+      }, token).catch(() => 0);
+      console.log('capsolver token injected into', injected, 'field(s)');
+      info.tsTokenLen = token.length;
+      await sleep(1500);
+    }
+  }
+
   // 只点链内按钮: 文案匹配 + href 不是广告域名 + 不 disabled
-  const clicked = await page.evaluate((adSrc) => {
+  const clicked = (info.turnstile && !info.tsTokenLen) ? null : await page.evaluate((adSrc) => {
     const AD = new RegExp(adSrc, 'i');
     const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
     const cand = [...document.querySelectorAll('a, button, input[type=submit]')]
