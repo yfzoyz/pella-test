@@ -1,6 +1,10 @@
-// Short-link resolver: SeleniumBase UC first, Puppeteer fallback second.
+// Short-link resolver: choose engine by host.
+// cuty.io -> Puppeteer chain; srnky.com -> SeleniumBase UC; unknown -> SBase then Puppeteer.
 import { spawn } from 'node:child_process';
 
+const link = process.env.SHORT_LINK || '';
+let host = '';
+try { host = new URL(link).hostname.toLowerCase(); } catch {}
 const run = (cmd, args) => new Promise(resolve => {
   const child = spawn(cmd, args, { env: process.env, stdio: 'inherit' });
   child.on('error', () => resolve(1));
@@ -8,16 +12,16 @@ const run = (cmd, args) => new Promise(resolve => {
 });
 
 const python = process.env.PYTHON || 'python3';
-console.log('resolver: trying SeleniumBase UC');
-const sbase = await run(python, ['resolve_sbase.py']);
-if (sbase === 0) process.exit(0);
-
-if (process.env.SBASE_ONLY === '1') {
-  console.log(`resolver: SeleniumBase failed (${sbase}), fallback disabled`);
-  process.exit(sbase || 2);
+if (host.endsWith('srnky.com')) {
+  console.log('resolver: srnky -> SeleniumBase UC');
+  process.exit(await run(python, ['resolve_sbase.py']));
+}
+if (host.endsWith('cuty.io') || host.endsWith('cuttty.com')) {
+  console.log('resolver: cuty -> Puppeteer');
+  process.exit(await run(process.execPath, ['resolve_puppeteer.mjs']));
 }
 
-console.log(`resolver: SeleniumBase failed (${sbase}), trying Puppeteer fallback`);
-const fallback = await run(process.execPath, ['resolve_puppeteer.mjs']);
-if (fallback !== 0) console.log(`resolver: Puppeteer fallback failed (exit=${fallback})`);
-process.exit(fallback);
+console.log(`resolver: unknown host=${host || '?'} -> SeleniumBase then Puppeteer`);
+const sbase = await run(python, ['resolve_sbase.py']);
+if (sbase === 0) process.exit(0);
+process.exit(await run(process.execPath, ['resolve_puppeteer.mjs']));

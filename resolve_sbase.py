@@ -51,7 +51,7 @@ try:
         sb.uc_open_with_reconnect(LINK, 10)
         sb.sleep(8)
 
-        for attempt in range(1, 7):
+        for attempt in range(1, 5):
             url = driver.current_url or ""
             print(f"sbase attempt={attempt} url={url[:120]}", flush=True)
             if "/renew/" in url and "pella.app" in url:
@@ -60,32 +60,29 @@ try:
             current = driver.current_window_handle
             close_popups(driver, current)
 
-            # First click the button that opens the captcha, if present.
             if click_button(driver, 'button#submit-button[data-ref="first"]'):
                 print(f"sbase first clicked={attempt}", flush=True)
-                sb.sleep(4)
+                sb.sleep(3)
 
-            # Then solve the captcha and wait for the captcha button to appear/enable.
             try:
                 sb.uc_gui_click_captcha()
                 print(f"sbase captcha click={attempt}", flush=True)
             except Exception as exc:
                 print(f"sbase captcha error={str(exc)[:160]}", flush=True)
 
-            for _ in range(8):
+            for _ in range(5):
                 sb.sleep(2)
                 if click_button(driver, 'button#submit-button[data-ref="captcha"]'):
                     print(f"sbase captcha button clicked={attempt}", flush=True)
                     break
 
-            # Final Go button.
-            for _ in range(4):
+            for _ in range(3):
                 if click_button(driver, 'button#submit-button'):
                     print(f"sbase go clicked={attempt}", flush=True)
                     break
-                sb.sleep(3)
+                sb.sleep(2)
 
-            sb.sleep(5)
+            sb.sleep(3)
             current = driver.current_window_handle
             close_popups(driver, current)
 
@@ -96,7 +93,7 @@ try:
                     driver.back()
                 except Exception:
                     pass
-                sb.sleep(4)
+                sb.sleep(3)
 
         final = driver.current_url or ""
         print(f"sbase final url={final[:140]}", flush=True)
