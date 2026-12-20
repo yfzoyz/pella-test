@@ -83,6 +83,8 @@ jobs:
         if: inputs.mode == 'resolve' || inputs.mode == 'both'
         env:
           SHORT_LINK: ${{ inputs.short_link }}
+          CLAIM: '1'
+          PELLA_ACCOUNT: ${{ secrets.PELLA_ACCOUNT }}
           CAPSOLVER_KEY: ${{ secrets.CAPSOLVER_KEY }}
           CHROME_PATH: /usr/bin/google-chrome
           HEADED: '1'
