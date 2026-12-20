@@ -130,6 +130,9 @@ def try_node(node):
     run("sudo rm -f /etc/resolv.conf && printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' | sudo tee /etc/resolv.conf > /dev/null", timeout=15)
     r = run("getent hosts challenges.cloudflare.com | head -1", timeout=15)
     print(f"[INFO] DNS 已换 1.1.1.1, challenges.cloudflare.com -> {r.stdout.strip()[:60] or '解析失败'}")
+    for host in ("brunhild.challenges.cloudflare.com", "cuttty.com"):
+        r = run(f"python3 -c \"import socket;print(socket.gethostbyname('{host}'))\"", timeout=15)
+        print(f"[INFO] resolve {host} -> {r.stdout.strip()[:40] or 'FAIL'}")
     print(f"[INFO] ✅ VPNGate 家宽出口已连接: {node['name']} "
           f"({info.get('countryCode')})")
     return True
