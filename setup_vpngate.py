@@ -136,6 +136,11 @@ def main():
         print("[ERROR] 未配置 VPNGATE_SUB_URL")
         return 1
     nodes = fetch_nodes(url)
+    offset = int(os.environ.get("VPNGATE_OFFSET", "0") or 0)
+    if offset and nodes:
+        offset %= len(nodes)
+        nodes = nodes[offset:] + nodes[:offset]
+        print(f"[INFO] 节点偏移 {offset}")
     # 同一 job 内第二轮换节点：跳过前面试过的
     tried_file = WORK / "tried.txt"
     tried = set(tried_file.read_text().split()) if tried_file.exists() else set()
