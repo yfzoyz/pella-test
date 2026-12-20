@@ -120,6 +120,8 @@ for (const task of tasks) {
       PELLA_ACCOUNT: task.accountLine,
       CHROME_PATH: process.env.CHROME_PATH || '/usr/bin/google-chrome',
       HEADED: '1',
+      STEALTH: '1',
+      UA_SPOOF: '1',
     }, 360000);
     console.log(`auto: resolve exit=${code}`);
     if (code === 0) { done = true; claimed++; }
