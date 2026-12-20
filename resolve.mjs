@@ -15,7 +15,8 @@ const browser = await puppeteer.launch({
   executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome',
   headless: 'new',
   args: ['--no-sandbox', '--disable-dev-shm-usage',
-    '--disable-blink-features=AutomationControlled', '--lang=en-US']
+    '--disable-blink-features=AutomationControlled', '--lang=en-US',
+    ...(process.env.PROXY_SERVER ? [`--proxy-server=${process.env.PROXY_SERVER}`] : [])]
 });
 const page = await browser.newPage();
 await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36');
@@ -41,6 +42,7 @@ page.on('framenavigated', f => {
   if (f === page.mainFrame()) console.log('nav ->', f.url().slice(0, 120));
 });
 
+console.log('proxy:', process.env.PROXY_SERVER || 'direct');
 console.log('start:', link);
 try { await page.goto(link, { waitUntil: 'domcontentloaded', timeout: 60000 }); }
 catch (e) { console.log('goto:', e.message.slice(0, 120)); }
