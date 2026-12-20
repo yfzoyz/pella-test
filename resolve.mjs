@@ -154,6 +154,8 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
   // srnky 容器不是 .cf-turnstile (#captchaShortlink), 主 DOM 判定 turnstile=false;
   // 但 frames 里有 challenges frame 即视为 Turnstile 在场, 走复选框点击逻辑
   if (!info.turnstile && page.frames().some(f => /challenges\.cloudflare\.com/.test(f.url()))) info.turnstile = true;
+  // srnky 预填的普通 token 字段长 97, 不是 Turnstile token (真 token ~709); 短的按无 token 处理, 才会去点复选框
+  if (info.tsTokenLen && info.tsTokenLen < 200) info.tsTokenLen = 0;
 
   const title = await page.title().catch(() => '');
   console.log('  frames', page.frames().map(f => f.url().slice(0, 90)).join(' | '));
