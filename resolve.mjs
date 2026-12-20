@@ -60,7 +60,8 @@ const browser = await puppeteer.launch({
     ...(process.env.EXTRA_ARGS ? process.env.EXTRA_ARGS.split(' ') : [])]
 });
 const page = await browser.newPage();
-await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36');
+if (process.env.UA_SPOOF === '1') await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36');
+console.log('ua:', await page.evaluate(() => navigator.userAgent).catch(() => '?'));
 await page.setViewport({ width: 1280, height: 800 });
 
 let destination = null;
@@ -96,6 +97,7 @@ let maxStuck = 18; // 最多 4 分钟走链
 let step = 0;
 let lastUrl = '';
 let stuckSteps = 0;
+let triggerClicks = 0; let lastTriggerStep = -10;
 while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
   step++;
   await sleep(step === 1 ? 8000 : 4000); // 首屏等计时/Turnstile
@@ -140,11 +142,12 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
         if (m) { sitekey = m[1]; break; }
       }
     }
-    return { btns, forms, turnstile, bodyText, iframes, captchaEls, hidden, tsTokenLen: tsToken.length, sitekey };
+    const tsEl2 = document.querySelector('.cf-turnstile');
+    return { btns, forms, turnstile, bodyText, iframes, captchaEls, hidden, tsTokenLen: tsToken.length, sitekey, iframeCount: document.querySelectorAll('iframe').length, tsHtmlLen: tsEl2 ? tsEl2.innerHTML.length : -1 };
   }).catch(e => ({ error: e.message.slice(0, 100) }));
 
   const title = await page.title().catch(() => '');
-  console.log(`\nstep ${step} url=${url.slice(0, 110)} title=${title.slice(0, 60)} turnstile=${info.turnstile} tsTokenLen=${info.tsTokenLen} stuck=${stuckSteps}`);
+  console.log(`\nstep ${step} url=${url.slice(0, 110)} title=${title.slice(0, 60)} turnstile=${info.turnstile} tsTokenLen=${info.tsTokenLen} stuck=${stuckSteps} iframes=${info.iframeCount} tsHtmlLen=${info.tsHtmlLen} sitekey=${info.sitekey ? info.sitekey.slice(0,10)+'...' : '-'}`);
   if (info.bodyText) console.log('  text:', info.bodyText.slice(0, 220));
   for (const b of (info.btns || [])) if (b.t) console.log(`  btn "${b.t}" id=${b.id} cls=${b.cls} dis=${b.dis} href=${b.href}`);
   for (const f of (info.forms || [])) console.log(`  form ${f.method} action=${f.action} id=${f.id}`);
@@ -175,7 +178,9 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
   }
 
   // 只点链内按钮: 文案匹配 + href 不是广告域名 + 不 disabled
-  const clicked = (info.turnstile && !info.tsTokenLen) ? null : await page.evaluate((adSrc) => {
+  const needTrigger = info.turnstile && !info.tsTokenLen && !info.iframeCount && stuckSteps >= 3 && triggerClicks < 2 && step - lastTriggerStep >= 4;
+  if (needTrigger) { triggerClicks++; lastTriggerStep = step; console.log('  trigger-click submit (no iframe) #', triggerClicks); }
+  const clicked = (info.turnstile && !info.tsTokenLen && !needTrigger) ? null : await page.evaluate((adSrc) => {
     const AD = new RegExp(adSrc, 'i');
     const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
     const cand = [...document.querySelectorAll('a, button, input[type=submit]')]
