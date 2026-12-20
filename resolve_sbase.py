@@ -4,9 +4,7 @@ import traceback
 from seleniumbase import SB
 
 LINK = os.environ.get("SHORT_LINK", "").strip()
-CHROME = os.environ.get("CHROME_PATH", "/usr/bin/google-chrome")
 PROXY = os.environ.get("PROXY_SERVER", "").strip()
-os.environ.setdefault("CHROME_PATH", CHROME)
 
 if not LINK:
     print("SHORT_LINK missing", flush=True)
@@ -36,15 +34,14 @@ def close_popups(driver, current):
             pass
         return False
 
-def click_submit(driver):
-    for selector in ('button#submit-button', '#submit-button', 'button.btn-captcha'):
-        try:
-            if visible(driver, selector):
-                driver.js_click(selector)
-                return selector
-        except Exception:
-            pass
-    return None
+def click_button(driver, selector):
+    try:
+        if visible(driver, selector):
+            driver.js_click(selector)
+            return True
+    except Exception:
+        pass
+    return False
 
 try:
     with SB(uc=True, xvfb=True, headless=False,
@@ -63,20 +60,34 @@ try:
             current = driver.current_window_handle
             close_popups(driver, current)
 
+            # First click the button that opens the captcha, if present.
+            if click_button(driver, 'button#submit-button[data-ref="first"]'):
+                print(f"sbase first clicked={attempt}", flush=True)
+                sb.sleep(4)
+
+            # Then solve the captcha and wait for the captcha button to appear/enable.
             try:
                 sb.uc_gui_click_captcha()
                 print(f"sbase captcha click={attempt}", flush=True)
             except Exception as exc:
                 print(f"sbase captcha error={str(exc)[:160]}", flush=True)
 
-            sb.sleep(3)
+            for _ in range(8):
+                sb.sleep(2)
+                if click_button(driver, 'button#submit-button[data-ref="captcha"]'):
+                    print(f"sbase captcha button clicked={attempt}", flush=True)
+                    break
+
+            # Final Go button.
+            for _ in range(4):
+                if click_button(driver, 'button#submit-button'):
+                    print(f"sbase go clicked={attempt}", flush=True)
+                    break
+                sb.sleep(3)
+
+            sb.sleep(5)
             current = driver.current_window_handle
             close_popups(driver, current)
-
-            clicked = click_submit(driver)
-            if clicked:
-                print(f"sbase submit clicked={clicked}", flush=True)
-                sb.sleep(7)
 
             url = driver.current_url or ""
             if "pella.app" not in url:
