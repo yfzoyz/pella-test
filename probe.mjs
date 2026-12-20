@@ -99,7 +99,7 @@ for (const acc of accounts) {
     console.log('keys:', [...s.keys].join(', '));
     console.log('renew hits:', s.hits.length ? '\n  ' + s.hits.join('\n  ') : '(none)');
     if (ud.json.credits_links) console.log('credits_links:', JSON.stringify(
-      ud.json.credits_links.map(l => ({ ...l, link: maskUrl(l.link || '') })), null, 1));
+      ud.json.credits_links.map(l => ({ ...l, link: maskUrl(l.link || ''), id: l.id ? `${String(l.id).slice(0,4)}***${String(l.id).slice(-4)}(len=${String(l.id).length})` : l.id })), null, 1));
   }
 
   const serversResp = await raw(token, 'GET', '/user/servers');
@@ -112,7 +112,7 @@ for (const acc of accounts) {
   for (const server of (serversResp.json?.servers || [])) {
     console.log(`\n--- server ${String(server.id).slice(0, 8)}... type=${server.type} status=${server.status} expiry=${server.expiry}`);
     console.log('renew_links in /user/servers:', JSON.stringify(
-      (server.renew_links || []).map(l => ({ ...l, link: maskUrl(l.link || '') }))));
+      (server.renew_links || []).map(l => ({ ...l, link: maskUrl(l.link || ''), id: l.id ? `${String(l.id).slice(0,4)}***${String(l.id).slice(-4)}(len=${String(l.id).length})` : l.id }))));
     if (process.env.DO_UPDATE === '1') {
       const up = await raw(token, 'POST', `/server/renew/update?id=${server.id}`, {});
       console.log(`[renew/update] status=${up.status} body=`, up.json ? JSON.stringify(up.json).slice(0, 2000) : up.text);
@@ -126,7 +126,7 @@ for (const acc of accounts) {
       console.log('renew hits:', s.hits.length ? '\n  ' + s.hits.join('\n  ') : '(none)');
       console.log('renew_links raw (link 打码, 其余字段原样):');
       console.log(JSON.stringify((det.json.renew_links || [])
-        .map(l => ({ ...l, link: maskUrl(l.link || '') })), null, 1));
+        .map(l => ({ ...l, link: maskUrl(l.link || ''), id: l.id ? `${String(l.id).slice(0,4)}***${String(l.id).slice(-4)}(len=${String(l.id).length})` : l.id })), null, 1));
       const extraKeys = new Set();
       for (const l of (det.json.renew_links || []))
         for (const k of Object.keys(l)) if (!['link', 'claimed', 'reward'].includes(k)) extraKeys.add(k);
