@@ -133,6 +133,8 @@ def try_node(node):
     for host in ("brunhild.challenges.cloudflare.com", "cuttty.com"):
         r = run(f"python3 -c \"import socket;print(socket.gethostbyname('{host}'))\"", timeout=15)
         print(f"[INFO] resolve {host} -> {r.stdout.strip()[:40] or 'FAIL'}")
+    r = run("curl -s --max-time 15 -H 'accept: application/dns-json' 'https://cloudflare-dns.com/dns-query?name=brunhild.challenges.cloudflare.com&type=A'", timeout=20)
+    print(f"[INFO] DoH brunhild -> {r.stdout.strip()[:160]}")
     print(f"[INFO] ✅ VPNGate 家宽出口已连接: {node['name']} "
           f"({info.get('countryCode')})")
     return True
