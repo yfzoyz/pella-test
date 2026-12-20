@@ -110,7 +110,7 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
         const t = (e.innerText || e.value || '').trim().toLowerCase();
         if (!vis(e) || e.disabled) return false;
         if (e.href && AD.test(e.href)) return false;
-        return /^(continue|get link|verify|proceed|i'?m not a robot|i am human|click here to continue|next|unlock|go to link|download|free access)/.test(t)
+        return e.id === 'submit-button' || /^(continue|get link|verify|proceed|i'?m not a robot|i am not a robot|i am human|click here to continue|next|unlock|go to link|download|free access)/.test(t)
           || /continue|get link/.test(t);
       });
     if (cand.length) {
