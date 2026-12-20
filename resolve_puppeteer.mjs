@@ -371,6 +371,29 @@ if (destination) {
   console.log(`::add-mask::${id}`);
   console.log(`DESTINATION_FOUND host=${new URL(destination).hostname}`);
   console.log(`renewId len=${id.length} charset=${/^[0-9a-f-]+$/i.test(id) ? 'hex/uuid' : /^[A-Za-z0-9_-]+$/.test(id) ? 'base62/urlsafe' : 'other'} head=${id.slice(0, 2)} tail=${id.slice(-2)}`);
+  if (process.env.LINK_ID) {
+    const { createHash } = await import('node:crypto');
+    const sha = s => createHash('sha256').update(String(s)).digest('hex');
+    const target = String(process.env.LINK_ID).toLowerCase();
+    const sid = process.env.SERVER_ID || '';
+    const code = (() => { try { return new URL(link).pathname.split('/').filter(Boolean).pop() || ''; } catch { return ''; } })();
+    const cands = { renewId: id, destination: destination, renewPath: '/renew/' + id, serverId: sid, shortLink: link, shortCode: code };
+    for (const sep of ['', ':', '-', '_', '/']) {
+      cands['renewId' + (sep || '+') + 'serverId'] = id + sep + sid;
+      cands['serverId' + (sep || '+') + 'renewId'] = sid + sep + id;
+    }
+    cands['shortLink+renewId'] = link + id;
+    cands['renewId+shortLink'] = id + link;
+    let any = false;
+    for (const [name, val] of Object.entries(cands)) {
+      const m = !!val && sha(val) === target;
+      if (m) any = true;
+      console.log('HASHCHECK ' + name + ' ' + (m ? 'MATCH' : 'no'));
+    }
+    console.log('HASHCHECK summary ' + (any ? 'MATCH_FOUND' : 'NO_MATCH') + ' idLen=' + target.length);
+  } else {
+    console.log('HASHCHECK skipped: no LINK_ID');
+  }
   if (process.env.CLAIM === '1' && process.env.IS_PROXY === 'vpngate') {
     // 领取登录经 VPNGate 隧道超时 (clerk ETIMEDOUT/IPv6 ENETUNREACH); 拿到 destination 后断 VPN, 用 runner 直连领取
     try { const { execSync } = await import('node:child_process'); execSync('sudo pkill openvpn || true', { timeout: 15000 }); console.log('claim: openvpn disconnected, direct egress for claim'); } catch (e) { console.log('claim: pkill openvpn failed', String(e).slice(0, 80)); }
