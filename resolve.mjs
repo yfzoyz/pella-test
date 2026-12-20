@@ -134,7 +134,9 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
       .map(f => (f.src || '').slice(0, 110));
     const captchaEls = [...document.querySelectorAll('[class*="captcha" i], [id*="captcha" i], .h-captcha, .g-recaptcha')]
       .slice(0, 10).map(e => { const r=e.getBoundingClientRect(); return `${e.tagName}.${(e.className||'').toString().slice(0,50)}#${e.id||''} vis=${r.width>0&&r.height>0} text=${(e.innerText||'').trim().slice(0,60)}`; });
-    const tsToken = document.querySelector('input[name="cf-turnstile-response"]')?.value || '';
+    const tsToken = [...document.querySelectorAll('input, textarea')]
+      .filter(i => /turnstile|captcha|token/i.test(i.name || ''))
+      .map(i => i.value || '').sort((a, b) => b.length - a.length)[0] || '';
     const hidden = [...document.querySelectorAll('form input[type=hidden]')].slice(0, 15)
       .map(i => `${i.name}(len=${String(i.value).length})`);
     const bodyText = document.body ? document.body.innerText.replace(/\s+/g, ' ').slice(0, 300) : '';
@@ -149,6 +151,9 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
     const tsEl2 = document.querySelector('.cf-turnstile');
     return { btns, forms, turnstile, bodyText, iframes, captchaEls, hidden, tsTokenLen: tsToken.length, sitekey, iframeCount: document.querySelectorAll('iframe').length, tsHtmlLen: tsEl2 ? tsEl2.innerHTML.length : -1, hasTurnstileJs: typeof window.turnstile !== 'undefined' };
   }).catch(e => ({ error: e.message.slice(0, 100) }));
+  // srnky 容器不是 .cf-turnstile (#captchaShortlink), 主 DOM 判定 turnstile=false;
+  // 但 frames 里有 challenges frame 即视为 Turnstile 在场, 走复选框点击逻辑
+  if (!info.turnstile && page.frames().some(f => /challenges\.cloudflare\.com/.test(f.url()))) info.turnstile = true;
 
   const title = await page.title().catch(() => '');
   console.log('  frames', page.frames().map(f => f.url().slice(0, 90)).join(' | '));
