@@ -92,6 +92,36 @@ const findTurnstileBox = () => page.evaluate(() => {
   }
   return null;
 }).catch(() => null);
+const clickTurnstileCheckbox = async () => {
+  const frame = findTurnstileFrame();
+  if (frame) {
+    const internal = await frame.evaluate(() => {
+      const candidates = [...document.querySelectorAll('input[type="checkbox"], label, button, [role="checkbox"]')]
+        .filter(el => {
+          const r = el.getBoundingClientRect();
+          const style = getComputedStyle(el);
+          return r.width > 0 && r.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
+        });
+      const target = candidates.find(el => /checkbox/i.test(el.getAttribute('type') || '') || /checkbox|verify|human/i.test(el.getAttribute('aria-label') || ''))
+        || candidates[0];
+      if (!target) return false;
+      target.click();
+      return true;
+    }).catch(() => false);
+    if (internal) {
+      console.log('  clicked ts checkbox inside challenge frame');
+      return true;
+    }
+  }
+  const box = await findTurnstileBox();
+  if (!box) return false;
+  const clickX = box.x + Math.min(28, box.width / 2);
+  const clickY = box.y + box.height / 2;
+  await page.mouse.move(clickX - 12, clickY - 8, { steps: 8 }).catch(() => {});
+  await page.mouse.click(clickX, clickY, { delay: 140 }).catch(() => {});
+  console.log('  clicked ts checkbox via selector=' + box.selector);
+  return true;
+};
 const logDestination = value => {
   const normalized = normalizeDestination(value);
   if (normalized) destination = normalized;
@@ -286,16 +316,7 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
   // so info.turnstile above is the source of truth after frame detection.
   if (info.turnstile && !info.tsTokenLen && tsClicks < 4 && step - lastTsStep >= 2) {
     tsClicks++; lastTsStep = step;
-    const box = await findTurnstileBox();
-    if (box) {
-      console.log('  turnstile iframe box', JSON.stringify(box));
-      const clickX = box.x + Math.min(28, box.width / 2);
-      const clickY = box.y + box.height / 2;
-      await page.mouse.move(clickX - 12, clickY - 8, { steps: 8 }).catch(() => {});
-      await page.mouse.click(clickX, clickY, { delay: 140 }).catch(() => {});
-      console.log('  clicked ts checkbox via selector=' + box.selector);
-      await jitterSleep(4000);
-    }
+    if (await clickTurnstileCheckbox()) await jitterSleep(4000);
   }
 }
 await page.screenshot({ path: 'resolve-final.png' }).catch(() => {});
