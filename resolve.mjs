@@ -136,7 +136,7 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
       .slice(0, 10).map(e => { const r=e.getBoundingClientRect(); return `${e.tagName}.${(e.className||'').toString().slice(0,50)}#${e.id||''} vis=${r.width>0&&r.height>0} text=${(e.innerText||'').trim().slice(0,60)}`; });
     const tsToken = document.querySelector('input[name="cf-turnstile-response"]')?.value || '';
     const hidden = [...document.querySelectorAll('form input[type=hidden]')].slice(0, 15)
-      .map(i => `${i.name}=${String(i.value).slice(0, 40)}`);
+      .map(i => `${i.name}(len=${String(i.value).length})`);
     const bodyText = document.body ? document.body.innerText.replace(/\s+/g, ' ').slice(0, 300) : '';
     const tsEl = document.querySelector('.cf-turnstile[data-sitekey], [data-sitekey]');
     let sitekey = tsEl?.getAttribute('data-sitekey') || '';
@@ -266,6 +266,11 @@ if (destination) {
   console.log(`::add-mask::${id}`);
   console.log(`DESTINATION_FOUND host=${new URL(destination).hostname}`);
   console.log(`renewId len=${id.length} charset=${/^[0-9a-f-]+$/i.test(id) ? 'hex/uuid' : /^[A-Za-z0-9_-]+$/.test(id) ? 'base62/urlsafe' : 'other'} head=${id.slice(0, 2)} tail=${id.slice(-2)}`);
+  if (process.env.CLAIM === '1' && process.env.IS_PROXY === 'vpngate') {
+    // 领取登录经 VPNGate 隧道超时 (clerk ETIMEDOUT/IPv6 ENETUNREACH); 拿到 destination 后断 VPN, 用 runner 直连领取
+    try { const { execSync } = await import('node:child_process'); execSync('sudo pkill openvpn || true', { timeout: 15000 }); console.log('claim: openvpn disconnected, direct egress for claim'); } catch (e) { console.log('claim: pkill openvpn failed', String(e).slice(0, 80)); }
+    await sleep(4000);
+  }
   for (let claimAttempt = 1; claimAttempt <= 3 && process.env.CLAIM === '1' && process.env.PELLA_ACCOUNT; claimAttempt++) { try {
     const API = 'https://api.pella.app';
     const [email, password] = process.env.PELLA_ACCOUNT.split('\n')[0].split('-----').map(x => x.trim());
