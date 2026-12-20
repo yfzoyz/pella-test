@@ -55,7 +55,7 @@ const browser = await puppeteer.launch({
   executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome',
   headless: process.env.HEADED === '1' ? false : 'new',
   args: ['--no-sandbox', '--disable-dev-shm-usage',
-    '--disable-blink-features=AutomationControlled', '--lang=en-US', '--dns-over-https-mode=secure', '--dns-over-https-templates=https://cloudflare-dns.com/dns-query{?dns}',
+    '--disable-blink-features=AutomationControlled', '--lang=en-US', '--dns-over-https-mode=off',
     ...(process.env.PROXY_SERVER ? [`--proxy-server=${process.env.PROXY_SERVER}`] : []),
     ...(process.env.EXTRA_ARGS ? process.env.EXTRA_ARGS.split(' ') : [])]
 });
