@@ -135,15 +135,22 @@ def try_node(node):
         print(f"[INFO] resolve {host} -> {r.stdout.strip()[:40] or 'FAIL'}")
     # UDP DNS 被节点过滤 *.challenges.cloudflare.com: 用 DoH 查 IP 写 /etc/hosts
     import json as _json
-    for host in ("brunhild.challenges.cloudflare.com", "challenges.cloudflare.com"):
+    # brunhild 只有 AAAA 无 A, IPv4 隧道下必死; 钉到 challenges 的 IPv4 (同 anycast, SNI 路由)
+    doh_ips = {}
+    for host in ("challenges.cloudflare.com", "brunhild.challenges.cloudflare.com"):
         r = run(f"curl -s --max-time 15 -H 'accept: application/dns-json' 'https://cloudflare-dns.com/dns-query?name={host}&type=A'", timeout=20)
         try:
             ans = [a["data"] for a in _json.loads(r.stdout).get("Answer", []) if a.get("type") == 1]
         except Exception:
             ans = []
+        doh_ips[host] = ans
         print(f"[INFO] DoH {host} -> {ans[:2]}")
-        if ans:
-            run(f"echo '{ans[0]} {host}' | sudo tee -a /etc/hosts > /dev/null", timeout=10)
+    fallback = doh_ips.get("challenges.cloudflare.com", [])
+    for host, ans in doh_ips.items():
+        ip = ans[0] if ans else (fallback[0] if fallback else None)
+        if ip:
+            run(f"echo '{ip} {host}' | sudo tee -a /etc/hosts > /dev/null", timeout=10)
+            print(f"[INFO] hosts {host} -> {ip}")
     r = run("python3 -c \"import socket;print(socket.gethostbyname('brunhild.challenges.cloudflare.com'))\"", timeout=15)
     print(f"[INFO] hosts 后 resolve brunhild -> {r.stdout.strip()[:40] or 'FAIL'}")
     print(f"[INFO] ✅ VPNGate 家宽出口已连接: {node['name']} "
