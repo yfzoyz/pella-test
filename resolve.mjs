@@ -304,7 +304,8 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
     const apiResult = await page.evaluate(async (sitekey) => {
       if (!window.turnstile || typeof window.turnstile.execute !== 'function') return { ok: false, reason: 'no execute' };
       try {
-        const result = window.turnstile.execute(sitekey);
+        const container = document.querySelector('#captchaShortlink, .cf-turnstile, [id*="captcha" i]');
+        const result = window.turnstile.execute(container, { sitekey, action: 'managed' });
         if (result && typeof result.then === 'function') await result;
         return { ok: true };
       } catch (e) {
