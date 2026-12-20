@@ -102,6 +102,7 @@ let step = 0;
 let lastUrl = '';
 let stuckSteps = 0;
 let triggerClicks = 0; let lastTriggerStep = -10;
+let tsClicks = 0; let lastTsStep = -10;
 while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
   step++;
   await sleep(step === 1 ? 8000 : 4000); // 首屏等计时/Turnstile
@@ -238,7 +239,8 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
   }, AD_HOSTS.source).catch(() => null);
   console.log('  clicked:', clicked || '-');
   // Turnstile 复选框: 点 iframe 中心触发 managed challenge
-  if (info.turnstile && !info.tsTokenLen) {
+  if (info.turnstile && !info.tsTokenLen && tsClicks < 3 && step - lastTsStep >= 4) {
+    tsClicks++; lastTsStep = step;
     const tsFrame = page.frames().find(f => /challenges\.cloudflare\.com/.test(f.url()));
     if (tsFrame) {
       const el = await tsFrame.frameElement().catch(() => null);
