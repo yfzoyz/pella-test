@@ -92,7 +92,8 @@ page.on('pageerror', e => console.log('pageerror', String(e).slice(0, 160)));
 page.on('requestfailed', r => console.log('reqfailed', r.url().slice(0, 110), r.failure()?.errorText));
 
 console.log('proxy:', process.env.PROXY_SERVER || 'direct');
-console.log('start:', link);
+console.log(`::add-mask::${link}`);
+console.log('start host:', (() => { try { return new URL(link).hostname; } catch { return '?'; } })());
 try { await page.goto(link, { waitUntil: 'domcontentloaded', timeout: 60000 }); }
 catch (e) { console.log('goto:', e.message.slice(0, 120)); }
 
