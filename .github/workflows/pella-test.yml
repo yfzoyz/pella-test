@@ -6,7 +6,7 @@ on:
       mode:
         description: 'probe=查原始JSON泄漏 / resolve=走广告链提取renewId / both'
         type: choice
-        options: [auto, probe, resolve, claim, bypass, both]
+        options: [auto, probe, probe_one, resolve, claim, bypass, both]
         default: probe
       short_link:
         description: '广告短链 (resolve 模式必填, 如 https://srnky.com/xxxx)'
@@ -95,6 +95,15 @@ jobs:
         run: |
           google-chrome --version || true
           xvfb-run -a -s "-screen 0 1280x800x24" node resolve.mjs
+
+      - name: probe one real link
+        if: inputs.mode == 'probe_one'
+        env:
+          PELLA_ACCOUNT: ${{ secrets.PELLA_ACCOUNT }}
+          CHROME_PATH: /usr/bin/google-chrome
+          HEADED: '1'
+        run: |
+          xvfb-run -a -s "-screen 0 1280x800x24" node probe_one.mjs
 
       - name: auto 定时自动领取
         if: inputs.mode == 'auto' || github.event_name == 'schedule'
