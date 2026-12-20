@@ -51,6 +51,7 @@ jobs:
         if: inputs.mode == 'claim'
         env:
           PELLA_ACCOUNT: ${{ secrets.PELLA_ACCOUNT }}
+          REDEPLOY: '1'
         run: node claim.mjs
 
       - name: bypass API
