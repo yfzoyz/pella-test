@@ -77,8 +77,21 @@ const normalizeDestination = value => {
     return url.toString();
   } catch { return ''; }
 };
-const hasTurnstileFrame = () => page.frames().some(f => /challenges\.cloudflare\.com/i.test(f.url()));
-const findTurnstileFrame = () => page.frames().find(f => /challenges\.cloudflare\.com/i.test(f.url()));
+const isTurnstileFrame = frame => /challenges\.cloudflare\.com/i.test(frame.url());
+const hasTurnstileFrame = () => page.frames().some(isTurnstileFrame);
+const findTurnstileFrame = () => page.frames().find(isTurnstileFrame);
+const findTurnstileBox = () => page.evaluate(() => {
+  const selectors = ['#captchaShortlink iframe', '.cf-turnstile iframe', 'iframe[src*="challenges.cloudflare"]'];
+  for (const selector of selectors) {
+    for (const f of document.querySelectorAll(selector)) {
+      const r = f.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        return { x: r.x, y: r.y, width: r.width, height: r.height, selector };
+      }
+    }
+  }
+  return null;
+}).catch(() => null);
 const logDestination = value => {
   const normalized = normalizeDestination(value);
   if (normalized) destination = normalized;
@@ -273,28 +286,14 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
   // so info.turnstile above is the source of truth after frame detection.
   if (info.turnstile && !info.tsTokenLen && tsClicks < 4 && step - lastTsStep >= 2) {
     tsClicks++; lastTsStep = step;
-    const tsFrame = findTurnstileFrame();
-    if (tsFrame) {
-      const el = await tsFrame.frameElement().catch(() => null);
-      const bb = el ? await el.boundingBox().catch(() => null) : null;
-      console.log('  ts frame box', JSON.stringify(bb));
-      if (bb && bb.width > 0) {
-        await page.mouse.move(bb.x + 10, bb.y + 10, { steps: 8 }).catch(() => {});
-        await page.mouse.click(bb.x + 28, bb.y + bb.height / 2, { delay: 120 }).catch(() => {});
-        console.log('  clicked ts checkbox via frame');
-        await jitterSleep(5000);
-      }
-    }
-    const box = await page.evaluate(() => {
-      const f = document.querySelector('iframe[src*="challenges.cloudflare"]');
-      if (!f) return null;
-      const r = f.getBoundingClientRect();
-      return { x: r.x + 28, y: r.y + r.height / 2, w: r.width, h: r.height };
-    }).catch(() => null);
+    const box = await findTurnstileBox();
     if (box) {
       console.log('  turnstile iframe box', JSON.stringify(box));
-      await page.mouse.move(box.x - 40, box.y - 20, { steps: 8 }).catch(() => {});
-      await page.mouse.click(box.x, box.y, { delay: 120 }).catch(() => {});
+      const clickX = box.x + Math.min(28, box.width / 2);
+      const clickY = box.y + box.height / 2;
+      await page.mouse.move(clickX - 12, clickY - 8, { steps: 8 }).catch(() => {});
+      await page.mouse.click(clickX, clickY, { delay: 140 }).catch(() => {});
+      console.log('  clicked ts checkbox via selector=' + box.selector);
       await jitterSleep(4000);
     }
   }
