@@ -35,7 +35,7 @@ const link = links.find(l => !l.claimed && /srnky\.com/i.test(l.link || ''))?.li
 if (!link) { console.log('no unclaimed srnky link'); process.exit(1); }
 console.log('probe_one: srnky link selected');
 const code = await new Promise(resolve => {
-  const child = spawn('python3', ['resolve_sbase.py'], { env: { ...process.env, SHORT_LINK: link }, stdio: 'inherit' });
+  const child = spawn('python3', ['probe_sbase.mjs.py'], { env: { ...process.env, SHORT_LINK: link }, stdio: 'inherit' });
   child.on('close', c => resolve(c ?? 1));
 });
 console.log(`probe_one: resolve exit=${code}`);
