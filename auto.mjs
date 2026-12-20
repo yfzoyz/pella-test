@@ -8,6 +8,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const API = 'https://api.pella.app';
 const V = '__clerk_api_version=2025-11-10&_clerk_js_version=5.125.3';
 const MAX_ATTEMPTS = 3;
+const EGRESS = process.env.EGRESS || 'vpngate';
 
 function sh(cmd, timeout = 20000) {
   try { execSync(cmd, { timeout, stdio: 'pipe' }); return true; }
@@ -32,7 +33,7 @@ async function login(email, password) {
 
 async function collectLinks() {
   // 领取/登录经 VPNGate 隧道会超时, 先断 VPN 直连拿链接
-  sh('sudo pkill -x openvpn || true', 15000);
+  if (EGRESS === 'vpngate') sh('sudo pkill -x openvpn || true', 15000);
   await sleep(3000);
   const lines = (process.env.PELLA_ACCOUNT || '').split('\n').map(s => s.trim()).filter(Boolean);
   const tasks = [];
@@ -65,6 +66,7 @@ async function collectLinks() {
 function safeHost(u) { try { return new URL(u).hostname; } catch { return '?'; } }
 
 async function ensureVpn(attempt) {
+  if (EGRESS !== 'vpngate') { console.log('auto: egress=' + EGRESS + ' proxy=' + (process.env.PROXY_SERVER || 'direct')); return true; }
   // attempt 1 用 workflow 已连节点对应的 config 重连; 后续 attempt 重跑 setup 换节点
   if (attempt > 1 && process.env.VPNGATE_SUB_URL) {
     console.log(`auto: re-run setup_vpngate for a fresh node (attempt ${attempt})`);
@@ -116,7 +118,7 @@ for (const task of tasks) {
       LINK_ID: task.id || '',
       SERVER_ID: task.serverId || '',
       CLAIM: '1',
-      IS_PROXY: 'vpngate',
+      IS_PROXY: EGRESS,
       PELLA_ACCOUNT: task.accountLine,
       CHROME_PATH: process.env.CHROME_PATH || '/usr/bin/google-chrome',
       HEADED: '1',
