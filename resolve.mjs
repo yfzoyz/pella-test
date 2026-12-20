@@ -181,7 +181,7 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
   }
 
   // 只点链内按钮: 文案匹配 + href 不是广告域名 + 不 disabled
-  const needTrigger = info.turnstile && !info.tsTokenLen && info.tsHtmlLen < 200 && stuckSteps >= 2 && triggerClicks < 2 && step - lastTriggerStep >= 4;
+  const needTrigger = info.turnstile && !info.tsTokenLen && info.tsHtmlLen < 200 && info.hasTurnstileJs && stuckSteps >= 8 && triggerClicks < 2 && step - lastTriggerStep >= 4;
   if (needTrigger) { triggerClicks++; lastTriggerStep = step; console.log('  trigger-click submit (no iframe) #', triggerClicks); }
   const clicked = (info.turnstile && !info.tsTokenLen && !needTrigger) ? null : await page.evaluate((adSrc) => {
     const AD = new RegExp(adSrc, 'i');
