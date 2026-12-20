@@ -55,7 +55,7 @@ async function collectLinks() {
       const links = det?.renew_links || det?.server?.renew_links || srv.renew_links || [];
       for (const l of links) {
         console.log(`auto: link host=${safeHost(l.link)} reward=${l.reward} claimed=${l.claimed}`);
-        if (!l.claimed && l.link) tasks.push({ link: l.link, reward: l.reward, accountLine: line });
+        if (!l.claimed && l.link) tasks.push({ link: l.link, reward: l.reward, accountLine: line, id: l.id || '', serverId: srv.id });
       }
     }
   }
@@ -105,6 +105,7 @@ if (!tasks.length) { console.log('auto: nothing to claim, done'); process.exit(0
 let claimed = 0;
 for (const task of tasks) {
   console.log(`::add-mask::${task.link}`);
+  if (task.id) console.log(`::add-mask::${task.id}`);
   let done = false;
   for (let attempt = 1; attempt <= MAX_ATTEMPTS && !done; attempt++) {
     console.log(`auto: claim host=${safeHost(task.link)} reward=${task.reward} attempt ${attempt}/${MAX_ATTEMPTS}`);
@@ -112,6 +113,8 @@ for (const task of tasks) {
     const code = await runChild('xvfb-run', ['-a', '-s', '-screen 0 1280x800x24', 'node', 'resolve.mjs'], {
       ...process.env,
       SHORT_LINK: task.link,
+      LINK_ID: task.id || '',
+      SERVER_ID: task.serverId || '',
       CLAIM: '1',
       IS_PROXY: 'vpngate',
       PELLA_ACCOUNT: task.accountLine,
