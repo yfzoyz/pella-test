@@ -6,7 +6,7 @@ on:
       mode:
         description: 'probe=查原始JSON泄漏 / resolve=走广告链提取renewId / both'
         type: choice
-        options: [probe, resolve, claim, both]
+        options: [probe, resolve, claim, bypass, both]
         default: probe
       short_link:
         description: '广告短链 (resolve 模式必填, 如 https://srnky.com/xxxx)'
@@ -52,6 +52,12 @@ jobs:
         env:
           PELLA_ACCOUNT: ${{ secrets.PELLA_ACCOUNT }}
         run: node claim.mjs
+
+      - name: bypass API
+        if: inputs.mode == 'bypass'
+        env:
+          SHORT_LINK: ${{ inputs.short_link }}
+        run: node bypass.mjs
 
       - name: resolve 广告链
         if: inputs.mode == 'resolve' || inputs.mode == 'both'
