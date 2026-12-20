@@ -48,7 +48,7 @@ jobs:
           sudo apt-get install -y -qq xvfb python3-tk python3-dev > /dev/null
 
       - name: 启动 VPNGate 出口 (OpenVPN)
-        if: inputs.egress == 'vpngate' || github.event_name == 'schedule' || inputs.mode == 'auto'
+        if: inputs.egress == 'vpngate' || github.event_name == 'schedule'
         env:
           VPNGATE_SUB_URL: ${{ secrets.VPNGATE_SUB_URL }}
           VPNGATE_OFFSET: ${{ inputs.vpngate_offset }}
