@@ -151,6 +151,7 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
   }).catch(e => ({ error: e.message.slice(0, 100) }));
 
   const title = await page.title().catch(() => '');
+  console.log('  frames', page.frames().map(f => f.url().slice(0, 90)).join(' | '));
   console.log(`\nstep ${step} url=${url.slice(0, 110)} title=${title.slice(0, 60)} turnstile=${info.turnstile} tsTokenLen=${info.tsTokenLen} stuck=${stuckSteps} iframes=${info.iframeCount} tsHtmlLen=${info.tsHtmlLen} sitekey=${info.sitekey ? info.sitekey.slice(0,10)+'...' : '-'} tsJs=${info.hasTurnstileJs}`);
   if (info.bodyText) console.log('  text:', info.bodyText.slice(0, 220));
   for (const b of (info.btns || [])) if (b.t) console.log(`  btn "${b.t}" id=${b.id} cls=${b.cls} dis=${b.dis} href=${b.href}`);
@@ -172,7 +173,7 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
         resources: res,
       };
     }).catch(e => ({ error: e.message.slice(0, 100) }));
-    console.log('  ts-dump', JSON.stringify(dump).slice(0, 700));
+    console.log('  ts-outer', dump.outer); console.log('  ts-display', dump.display, 'tsKeys', dump.tsKeys); console.log('  ts-resources', JSON.stringify(dump.resources));
   }
   if (info.turnstile && !info.tsTokenLen && info.tsHtmlLen < 200 && stuckSteps === 3) {
     const r = await page.evaluate(() => {
