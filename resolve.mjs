@@ -161,6 +161,32 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
     for (const h of (info.hidden || [])) console.log('  hidden', h);
   }
 
+  if (step === 2 || step === 4) {
+    const dump = await page.evaluate(() => {
+      const el = document.querySelector('.cf-turnstile');
+      const res = performance.getEntriesByType('resource').map(r => r.name).filter(u => /challenges|turnstile/.test(u)).slice(0, 6);
+      return {
+        outer: el ? el.outerHTML.slice(0, 300) : 'no .cf-turnstile',
+        display: el ? getComputedStyle(el).display : '-',
+        tsKeys: window.turnstile ? Object.keys(window.turnstile).join(',') : 'no turnstile',
+        resources: res,
+      };
+    }).catch(e => ({ error: e.message.slice(0, 100) }));
+    console.log('  ts-dump', JSON.stringify(dump).slice(0, 700));
+  }
+  if (info.turnstile && !info.tsTokenLen && info.tsHtmlLen < 200 && stuckSteps === 3) {
+    const r = await page.evaluate(() => {
+      try {
+        const el = document.querySelector('.cf-turnstile');
+        const sitekey = el?.getAttribute('data-sitekey');
+        const id = window.turnstile.render(el, { sitekey, callback: t => { window.__tsToken = t; } });
+        return 'render id=' + id;
+      } catch (e) { return 'render error: ' + String(e).slice(0, 160); }
+    }).catch(e => 'eval error ' + e.message.slice(0, 100));
+    console.log('  manual', r);
+    await sleep(6000);
+  }
+
   // Turnstile 无 token 时先求解注入, 不空提交 (空 token 提交必被拒)
   if (info.turnstile && !info.tsTokenLen && process.env.CAPSOLVER_KEY) {
     const token = await solveTurnstile(url, info.sitekey);
