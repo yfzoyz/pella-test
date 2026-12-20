@@ -1,5 +1,6 @@
 import os
 import sys
+import time
 import traceback
 from seleniumbase import SB
 
@@ -36,11 +37,24 @@ def close_popups(driver, current):
 
 def click_button(driver, selector):
     try:
-        if visible(driver, selector):
+        if visible(driver, selector) and driver.is_element_enabled(selector):
             driver.js_click(selector)
             return True
     except Exception:
         pass
+    return False
+
+def wait_captcha_frame(driver, seconds=45):
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        try:
+            if driver.find_elements('css selector', '#captchaShortlink iframe'):
+                return True
+            if driver.find_elements('css selector', 'iframe[src*="challenges.cloudflare"]'):
+                return True
+        except Exception:
+            pass
+        time.sleep(1)
     return False
 
 try:
@@ -49,9 +63,9 @@ try:
             chromium_arg="--no-sandbox,--disable-dev-shm-usage,--disable-gpu") as sb:
         driver = sb.driver
         sb.uc_open_with_reconnect(LINK, 10)
-        sb.sleep(8)
+        sb.sleep(5)
 
-        for attempt in range(1, 5):
+        for attempt in range(1, 6):
             url = driver.current_url or ""
             print(f"sbase attempt={attempt} url={url[:120]}", flush=True)
             if "/renew/" in url and "pella.app" in url:
@@ -60,9 +74,17 @@ try:
             current = driver.current_window_handle
             close_popups(driver, current)
 
-            if click_button(driver, 'button#submit-button[data-ref="first"]'):
+            first = click_button(driver, 'button#submit-button[data-ref="first"]')
+            if not first:
+                first = click_button(driver, 'button.btn-captcha')
+            if first:
                 print(f"sbase first clicked={attempt}", flush=True)
+
+            if not wait_captcha_frame(driver, 45):
+                print(f"sbase captcha frame missing={attempt}", flush=True)
                 sb.sleep(3)
+                continue
+            print(f"sbase captcha frame ready={attempt}", flush=True)
 
             try:
                 sb.uc_gui_click_captcha()
@@ -70,19 +92,14 @@ try:
             except Exception as exc:
                 print(f"sbase captcha error={str(exc)[:160]}", flush=True)
 
-            for _ in range(5):
+            # Wait for Continue to become enabled after Turnstile succeeds.
+            for _ in range(20):
                 sb.sleep(2)
-                if click_button(driver, 'button#submit-button[data-ref="captcha"]'):
-                    print(f"sbase captcha button clicked={attempt}", flush=True)
+                if click_button(driver, 'button.btn-captcha'):
+                    print(f"sbase continue clicked={attempt}", flush=True)
                     break
 
-            for _ in range(3):
-                if click_button(driver, 'button#submit-button'):
-                    print(f"sbase go clicked={attempt}", flush=True)
-                    break
-                sb.sleep(2)
-
-            sb.sleep(3)
+            sb.sleep(4)
             current = driver.current_window_handle
             close_popups(driver, current)
 
