@@ -25,6 +25,10 @@ on:
         type: choice
         options: [vpngate, node, direct]
         default: vpngate
+      vpngate_offset:
+        description: 'VPNGate 节点偏移 (换出口节点用)'
+        type: string
+        default: '0'
 
 jobs:
   test:
@@ -43,6 +47,7 @@ jobs:
         if: inputs.egress == 'vpngate'
         env:
           VPNGATE_SUB_URL: ${{ secrets.VPNGATE_SUB_URL }}
+          VPNGATE_OFFSET: ${{ inputs.vpngate_offset }}
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq openvpn > /dev/null
           python3 -c "import yaml" 2>/dev/null || pip install -q pyyaml
