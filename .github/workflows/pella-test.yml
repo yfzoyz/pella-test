@@ -1,9 +1,6 @@
 name: pella-test
 
 on:
-  schedule:
-    # 每 6 小时自动领取 (UTC); 链接 24h 刷新, 已领的自动跳过
-    - cron: '17 */6 * * *'
   workflow_dispatch:
     inputs:
       mode:
