@@ -6,6 +6,11 @@ Pella renewId / 广告链测试 (GitHub Actions)
 1. 仓库 Settings -> Secrets and variables -> Actions -> New repository secret
    - Name: `PELLA_ACCOUNT`
    - Value: `email-----password` (多账号多行, 同 worker 的 ACCOUNT 格式)
+   - Name: `NODE_LINK` (代理, 可选)
+   - Value: 节点链接一条, 支持 vless/vmess/trojan/hysteria2/tuic/anytls/socks5
+     setup_proxy.sh 起 sing-box: socks5://127.0.0.1:1080 + http://127.0.0.1:1081
+     probe 走 HTTP_PROXY (undici), resolve 的 Chrome 走 --proxy-server socks5
+     不设 NODE_LINK 或 use_proxy=false 则直连
 2. Actions 页 -> pella-test -> Run workflow
    - mode=probe: 转储 detailed / renew/update / user/detailed 原始结构, 查 renewId 字段泄漏
    - mode=resolve: 填 short_link, headless 走广告链拦截 destination 提取 renewId (不领取)
