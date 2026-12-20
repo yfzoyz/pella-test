@@ -59,6 +59,17 @@ for (const acc of accounts) {
   const servers = (await api(token, 'GET', '/user/servers')).json?.servers || [];
   for (const server of servers) {
     console.log(`\nserver ${String(server.id).slice(0, 8)}... type=${server.type} status=${server.status} expiry=${server.expiry}`);
+    if (process.env.REDEPLOY === '1') {
+      const r = await fetch(`${API}/server/redeploy`, {
+        method: 'POST',
+        headers: { ...H(token), 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ id: server.id }).toString()
+      });
+      console.log('redeploy ->', r.status, (await r.text()).slice(0, 200));
+      await new Promise(r2 => setTimeout(r2, 15000));
+      const det = (await api(token, 'GET', `/server/detailed?id=${server.id}`)).json;
+      console.log(`after redeploy: status=${det?.status} expiry=${det?.expiry}`);
+    }
     const links = server.renew_links || [];
     for (const l of links) {
       console.log(`link reward=${l.reward}h claimed=${l.claimed} id=${maskId(l.id)} host=${(() => { try { return new URL(l.link).hostname; } catch { return '?'; } })()}`);
