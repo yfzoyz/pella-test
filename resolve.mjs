@@ -129,6 +129,21 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
     return null;
   }, AD_HOSTS.source).catch(() => null);
   console.log('  clicked:', clicked || '-');
+  // Turnstile 复选框: 点 iframe 中心触发 managed challenge
+  if (info.turnstile && !info.tsTokenLen) {
+    const box = await page.evaluate(() => {
+      const f = document.querySelector('iframe[src*="challenges.cloudflare"]');
+      if (!f) return null;
+      const r = f.getBoundingClientRect();
+      return { x: r.x + 28, y: r.y + r.height / 2, w: r.width, h: r.height };
+    }).catch(() => null);
+    if (box) {
+      console.log('  turnstile iframe box', JSON.stringify(box));
+      await page.mouse.move(box.x - 40, box.y - 20, { steps: 8 }).catch(() => {});
+      await page.mouse.click(box.x, box.y, { delay: 120 }).catch(() => {});
+      await sleep(6000);
+    }
+  }
 }
 await page.screenshot({ path: 'resolve-final.png' }).catch(() => {});
 await browser.close();
