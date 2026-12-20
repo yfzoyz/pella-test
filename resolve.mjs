@@ -14,6 +14,7 @@ try {
 const link = process.env.SHORT_LINK;
 if (!link) { console.error('SHORT_LINK 未设置'); process.exit(1); }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const jitterSleep = (base, spread = 0.35) => sleep(Math.round(base * (1 + (Math.random() * 2 - 1) * spread)));
 const AD_HOSTS = /(taboola|outbrain|doubleclick|googlesyndication|googleadservices|adsterra|propellerads|popads|popcash|exoclick|juicyads|trafficjunky|hilltopads|clickadu|admaven|adcash|mgid|revcontent|zergnet|content\.ad|amazon-adsystem)/i;
 
 
@@ -66,11 +67,27 @@ console.log('ua:', await page.evaluate(() => navigator.userAgent).catch(() => '?
 await page.setViewport({ width: 1280, height: 800 });
 
 let destination = null;
+let turnstileSeen = false;
+const normalizeDestination = value => {
+  if (!value) return '';
+  try {
+    const url = new URL(value, 'https://www.pella.app');
+    if (!/(^|\.)pella\.app$/i.test(url.hostname)) return '';
+    if (!url.pathname.startsWith('/renew/')) return '';
+    return url.toString();
+  } catch { return ''; }
+};
+const hasTurnstileFrame = () => page.frames().some(f => /challenges\.cloudflare\.com/i.test(f.url()));
+const findTurnstileFrame = () => page.frames().find(f => /challenges\.cloudflare\.com/i.test(f.url()));
+const logDestination = value => {
+  const normalized = normalizeDestination(value);
+  if (normalized) destination = normalized;
+};
 await page.setRequestInterception(true);
 page.on('request', req => {
   const u = req.url();
   if (/pella\.app\/renew\//.test(u) && process.env.CLAIM !== '1') {
-    destination = u;
+    logDestination(u);
     req.abort().catch(() => {});
     return;
   }
@@ -81,7 +98,7 @@ page.on('request', req => {
 });
 page.on('response', r => {
   const loc = r.headers()['location'];
-  if (loc && /pella\.app\/renew\//.test(loc)) destination = loc;
+  if (loc && /pella\.app\/renew\//.test(loc)) logDestination(loc);
 });
 page.on('framenavigated', f => {
   if (f === page.mainFrame()) console.log('nav ->', f.url().slice(0, 140));
@@ -106,12 +123,14 @@ let triggerClicks = 0; let lastTriggerStep = -10;
 let tsClicks = 0; let lastTsStep = -10;
 while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
   step++;
-  await sleep(step === 1 ? 8000 : 4000); // 首屏等计时/Turnstile
+  await jitterSleep(step === 1 ? 8000 : 4000); // 首屏等计时/Turnstile
   for (const p of await browser.pages()) {
     if (p !== page) { console.log('close popup:', p.url().slice(0, 80)); await p.close().catch(() => {}); }
   }
   const url = page.url();
-  if (/pella\.app\/renew\//.test(url)) { destination = url; break; }
+  if (/pella\.app\/renew\//.test(url)) { logDestination(url); break; }
+  const currentLocation = await page.evaluate(() => location.href).catch(() => '');
+  if (/pella\.app\/renew\//.test(currentLocation)) { logDestination(currentLocation); break; }
   if (AD_HOSTS.test(url)) {
     console.log('landed on ad host, goBack:', url.slice(0, 80));
     await page.goBack({ waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
@@ -131,7 +150,7 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
       }));
     const forms = [...document.querySelectorAll('form')].slice(0, 6)
       .map(f => ({ action: (f.action || '').slice(0, 90), method: f.method, id: f.id || '' }));
-    const turnstile = !!document.querySelector('.cf-turnstile, iframe[src*="challenges.cloudflare"]');
+    const turnstile = !!document.querySelector('.cf-turnstile, iframe[src*="challenges.cloudflare"], #captchaShortlink, [id*="captcha" i], [class*="captcha" i]');
     const iframes = [...document.querySelectorAll('iframe')].slice(0, 10)
       .map(f => (f.src || '').slice(0, 110));
     const captchaEls = [...document.querySelectorAll('[class*="captcha" i], [id*="captcha" i], .h-captcha, .g-recaptcha')]
@@ -150,12 +169,22 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
         if (m) { sitekey = m[1]; break; }
       }
     }
-    const tsEl2 = document.querySelector('.cf-turnstile');
-    return { btns, forms, turnstile, bodyText, iframes, captchaEls, hidden, tsTokenLen: tsToken.length, sitekey, iframeCount: document.querySelectorAll('iframe').length, tsHtmlLen: tsEl2 ? tsEl2.innerHTML.length : -1, hasTurnstileJs: typeof window.turnstile !== 'undefined' };
+    const tsEl2 = document.querySelector('.cf-turnstile, #captchaShortlink, [id*="captcha" i]');
+    const tsHtmlLen = tsEl2 ? (tsEl2.innerHTML || '').length : -1;
+    const tsResources = performance.getEntriesByType('resource').map(r => r.name)
+      .filter(u => /challenges\.cloudflare\.com|turnstile/.test(u)).slice(0, 12);
+    if (!sitekey) {
+      for (const resource of tsResources) {
+        const m = resource.match(/(0x4[0-9A-Za-z_-]{10,})/);
+        if (m) { sitekey = m[1]; break; }
+      }
+    }
+    return { btns, forms, turnstile, bodyText, iframes, captchaEls, hidden, tsTokenLen: tsToken.length, sitekey, iframeCount: document.querySelectorAll('iframe').length, tsHtmlLen, hasTurnstileJs: typeof window.turnstile !== 'undefined', tsResources };
   }).catch(e => ({ error: e.message.slice(0, 100) }));
   // srnky 容器不是 .cf-turnstile (#captchaShortlink), 主 DOM 判定 turnstile=false;
   // 但 frames 里有 challenges frame 即视为 Turnstile 在场, 走复选框点击逻辑
-  if (!info.turnstile && page.frames().some(f => /challenges\.cloudflare\.com/.test(f.url()))) info.turnstile = true;
+  if (!info.turnstile && hasTurnstileFrame()) info.turnstile = true;
+  if (info.turnstile) turnstileSeen = true;
   // srnky 预填的普通 token 字段长 97, 不是 Turnstile token (真 token ~709); 短的按无 token 处理, 才会去点复选框
   if (info.tsTokenLen && info.tsTokenLen < 200) info.tsTokenLen = 0;
 
@@ -173,7 +202,7 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
 
   if (step === 2 || step === 4) {
     const dump = await page.evaluate(() => {
-      const el = document.querySelector('.cf-turnstile');
+      const el = document.querySelector('.cf-turnstile, #captchaShortlink, [id*="captcha" i]');
       const res = performance.getEntriesByType('resource').map(r => r.name).filter(u => /challenges|turnstile/.test(u)).slice(0, 6);
       return {
         outer: el ? el.outerHTML.slice(0, 300) : 'no .cf-turnstile',
@@ -187,7 +216,7 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
   if (false && info.turnstile && !info.tsTokenLen && stuckSteps === 3) {
     const r = await page.evaluate(() => {
       try {
-        const el = document.querySelector('.cf-turnstile');
+        const el = document.querySelector('.cf-turnstile, #captchaShortlink, [id*="captcha" i]');
         const sitekey = el?.getAttribute('data-sitekey');
         const id = window.turnstile.render(el, { sitekey, callback: t => { window.__tsToken = t; } });
         return 'render id=' + id;
@@ -206,7 +235,7 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
         for (const i of document.querySelectorAll('input[name="cf-turnstile-response"], textarea[name="cf-turnstile-response"]')) {
           i.value = tok; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); n++;
         }
-        const el = document.querySelector('.cf-turnstile');
+        const el = document.querySelector('.cf-turnstile, #captchaShortlink, [id*="captcha" i]');
         const cb = el?.getAttribute('data-callback');
         if (cb && typeof window[cb] === 'function') { try { window[cb](tok); } catch {} }
         return n;
@@ -239,10 +268,12 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
     return null;
   }, AD_HOSTS.source).catch(() => null);
   console.log('  clicked:', clicked || '-');
-  // Turnstile 复选框: 点 iframe 中心触发 managed challenge
-  if (info.turnstile && !info.tsTokenLen && tsClicks < 3 && step - lastTsStep >= 4) {
+  // Turnstile 复选框: 点 iframe 中心触发 managed challenge.
+  // srnky renders Turnstile explicitly into #captchaShortlink (without .cf-turnstile),
+  // so info.turnstile above is the source of truth after frame detection.
+  if (info.turnstile && !info.tsTokenLen && tsClicks < 4 && step - lastTsStep >= 2) {
     tsClicks++; lastTsStep = step;
-    const tsFrame = page.frames().find(f => /challenges\.cloudflare\.com/.test(f.url()));
+    const tsFrame = findTurnstileFrame();
     if (tsFrame) {
       const el = await tsFrame.frameElement().catch(() => null);
       const bb = el ? await el.boundingBox().catch(() => null) : null;
@@ -251,7 +282,7 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
         await page.mouse.move(bb.x + 10, bb.y + 10, { steps: 8 }).catch(() => {});
         await page.mouse.click(bb.x + 28, bb.y + bb.height / 2, { delay: 120 }).catch(() => {});
         console.log('  clicked ts checkbox via frame');
-        await sleep(8000);
+        await jitterSleep(5000);
       }
     }
     const box = await page.evaluate(() => {
@@ -264,7 +295,7 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
       console.log('  turnstile iframe box', JSON.stringify(box));
       await page.mouse.move(box.x - 40, box.y - 20, { steps: 8 }).catch(() => {});
       await page.mouse.click(box.x, box.y, { delay: 120 }).catch(() => {});
-      await sleep(6000);
+      await jitterSleep(4000);
     }
   }
 }
@@ -314,6 +345,8 @@ if (destination) {
     break;
   } catch (e) { console.log('claim attempt', claimAttempt, 'error:', String(e).slice(0, 160)); await sleep(5000); } }
 } else {
-  console.log('DESTINATION_NOT_FOUND');
+  const finalUrl = page.url().slice(0, 140);
+  const finalTitle = await page.title().catch(() => '');
+  console.log(`DESTINATION_NOT_FOUND url=${finalUrl} title=${finalTitle.slice(0, 80)} turnstileSeen=${turnstileSeen} tsClicks=${tsClicks}`);
   process.exit(2);
 }
