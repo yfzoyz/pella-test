@@ -47,11 +47,12 @@ console.log('start:', link);
 try { await page.goto(link, { waitUntil: 'domcontentloaded', timeout: 60000 }); }
 catch (e) { console.log('goto:', e.message.slice(0, 120)); }
 
-const deadline = Date.now() + 240000; // 最多 4 分钟走链
+const deadline = Date.now() + 240000;
+let maxStuck = 18; // 最多 4 分钟走链
 let step = 0;
 let lastUrl = '';
 let stuckSteps = 0;
-while (!destination && Date.now() < deadline) {
+while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
   step++;
   await sleep(step === 1 ? 8000 : 4000); // 首屏等计时/Turnstile
   for (const p of await browser.pages()) {
@@ -79,8 +80,14 @@ while (!destination && Date.now() < deadline) {
     const forms = [...document.querySelectorAll('form')].slice(0, 6)
       .map(f => ({ action: (f.action || '').slice(0, 90), method: f.method, id: f.id || '' }));
     const turnstile = !!document.querySelector('.cf-turnstile, iframe[src*="challenges.cloudflare"]');
+    const iframes = [...document.querySelectorAll('iframe')].slice(0, 10)
+      .map(f => (f.src || '').slice(0, 110));
+    const captchaEls = [...document.querySelectorAll('[class*="captcha" i], [id*="captcha" i], .h-captcha, .g-recaptcha')]
+      .slice(0, 10).map(e => `${e.tagName}.${(e.className || '').toString().slice(0, 50)}#${e.id || ''} sitekey=${e.getAttribute('data-sitekey') || ''}`);
+    const hidden = [...document.querySelectorAll('form input[type=hidden]')].slice(0, 15)
+      .map(i => `${i.name}=${String(i.value).slice(0, 40)}`);
     const bodyText = document.body ? document.body.innerText.replace(/\s+/g, ' ').slice(0, 300) : '';
-    return { btns, forms, turnstile, bodyText };
+    return { btns, forms, turnstile, bodyText, iframes, captchaEls, hidden };
   }).catch(e => ({ error: e.message.slice(0, 100) }));
 
   const title = await page.title().catch(() => '');
@@ -88,6 +95,11 @@ while (!destination && Date.now() < deadline) {
   if (info.bodyText) console.log('  text:', info.bodyText.slice(0, 220));
   for (const b of (info.btns || [])) if (b.t) console.log(`  btn "${b.t}" id=${b.id} cls=${b.cls} dis=${b.dis} href=${b.href}`);
   for (const f of (info.forms || [])) console.log(`  form ${f.method} action=${f.action} id=${f.id}`);
+  if (step <= 2 || stuckSteps === 3) {
+    for (const i of (info.iframes || [])) console.log('  iframe', i);
+    for (const c of (info.captchaEls || [])) console.log('  captcha-el', c);
+    for (const h of (info.hidden || [])) console.log('  hidden', h);
+  }
 
   // 只点链内按钮: 文案匹配 + href 不是广告域名 + 不 disabled
   const clicked = await page.evaluate((adSrc) => {
