@@ -266,6 +266,37 @@ if (destination) {
   console.log(`::add-mask::${id}`);
   console.log(`DESTINATION_FOUND host=${new URL(destination).hostname}`);
   console.log(`renewId len=${id.length} charset=${/^[0-9a-f-]+$/i.test(id) ? 'hex/uuid' : /^[A-Za-z0-9_-]+$/.test(id) ? 'base62/urlsafe' : 'other'} head=${id.slice(0, 2)} tail=${id.slice(-2)}`);
+  if (process.env.CLAIM === '1' && process.env.PELLA_ACCOUNT) {
+    const API = 'https://api.pella.app';
+    const [email, password] = process.env.PELLA_ACCOUNT.split('\n')[0].split('-----').map(x => x.trim());
+    const V = '__clerk_api_version=2025-11-10&_clerk_js_version=5.125.3';
+    const base = { 'Content-Type': 'application/x-www-form-urlencoded', 'Origin': 'https://www.pella.app', 'Referer': 'https://www.pella.app/' };
+    const lr = await fetch(`https://clerk.pella.app/v1/client/sign_ins?${V}`, { method: 'POST', headers: base,
+      body: new URLSearchParams({ locale: 'zh-CN', identifier: email, password, strategy: 'password' }) });
+    const ld = await lr.json();
+    let token = ld.client?.sessions?.[0]?.last_active_token?.jwt;
+    const sessionId = ld.response?.created_session_id || ld.client?.sessions?.[0]?.id;
+    const cookie = (lr.headers.get('set-cookie') || '').match(/__client=([^;]+)/)?.[1];
+    if (!token && sessionId) {
+      const t = await fetch(`https://clerk.pella.app/v1/client/sessions/${sessionId}/tokens?${V}`,
+        { method: 'POST', headers: { ...base, Cookie: cookie ? `__client=${cookie}` : '' }, body: '' });
+      if (t.ok) token = (await t.json()).jwt;
+    }
+    console.log('claim login', token ? 'OK' : 'FAIL');
+    if (token) {
+      const H = { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json',
+        'Origin': 'https://pella.app', 'Referer': `https://pella.app/renew/${id}` };
+      const before = await (await fetch(`${API}/user/servers`, { headers: H })).json().catch(() => null);
+      const srv0 = before?.servers?.[0];
+      console.log('before expiry=', srv0?.expiry, 'status=', srv0?.status);
+      const cr = await fetch(`${API}/server/renew?id=${id}`, { method: 'POST', headers: H, body: '{}' });
+      console.log('claim POST ->', cr.status, (await cr.text()).slice(0, 300));
+      const after = await (await fetch(`${API}/user/servers`, { headers: H })).json().catch(() => null);
+      const srv1 = after?.servers?.[0];
+      console.log('after expiry=', srv1?.expiry, 'status=', srv1?.status);
+      console.log('after renew_links=', JSON.stringify((srv1?.renew_links || []).map(l => ({ reward: l.reward, claimed: l.claimed }))));
+    }
+  }
 } else {
   console.log('DESTINATION_NOT_FOUND');
   process.exit(2);
