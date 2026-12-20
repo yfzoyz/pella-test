@@ -3,6 +3,7 @@
 //         只点链内 Continue 类按钮, 每步转储页面按钮/表单结构便于诊断
 let puppeteer;
 try {
+  if (process.env.STEALTH !== '1') throw new Error('stealth off');
   const extra = (await import('puppeteer-extra')).default;
   const stealth = (await import('puppeteer-extra-plugin-stealth')).default;
   extra.use(stealth());
@@ -132,7 +133,7 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
     const iframes = [...document.querySelectorAll('iframe')].slice(0, 10)
       .map(f => (f.src || '').slice(0, 110));
     const captchaEls = [...document.querySelectorAll('[class*="captcha" i], [id*="captcha" i], .h-captcha, .g-recaptcha')]
-      .slice(0, 10).map(e => `${e.tagName}.${(e.className || '').toString().slice(0, 50)}#${e.id || ''} sitekey=${e.getAttribute('data-sitekey') || ''}`);
+      .slice(0, 10).map(e => { const r=e.getBoundingClientRect(); return `${e.tagName}.${(e.className||'').toString().slice(0,50)}#${e.id||''} vis=${r.width>0&&r.height>0} text=${(e.innerText||'').trim().slice(0,60)}`; });
     const tsToken = document.querySelector('input[name="cf-turnstile-response"]')?.value || '';
     const hidden = [...document.querySelectorAll('form input[type=hidden]')].slice(0, 15)
       .map(i => `${i.name}=${String(i.value).slice(0, 40)}`);
