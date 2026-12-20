@@ -122,6 +122,18 @@ const clickTurnstileCheckbox = async () => {
   console.log('  clicked ts checkbox via selector=' + box.selector);
   return true;
 };
+const getTurnstileResponse = () => page.evaluate(() => {
+  const input = document.querySelector('input[name="cf-turnstile-response"], textarea[name="cf-turnstile-response"]');
+  if (input && input.value) return { token: input.value, source: 'input' };
+  const ts = window.turnstile;
+  if (ts && typeof ts.getResponse === 'function') {
+    try {
+      const token = ts.getResponse();
+      if (token) return { token, source: 'turnstile.getResponse' };
+    } catch {}
+  }
+  return null;
+}).catch(() => null);
 const logDestination = value => {
   const normalized = normalizeDestination(value);
   if (normalized) destination = normalized;
@@ -288,6 +300,25 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
       await sleep(1500);
     }
   }
+  if (info.turnstile && !info.tsTokenLen && info.sitekey) {
+    const apiResult = await page.evaluate(async (sitekey) => {
+      if (!window.turnstile || typeof window.turnstile.execute !== 'function') return { ok: false, reason: 'no execute' };
+      try {
+        const result = window.turnstile.execute(sitekey);
+        if (result && typeof result.then === 'function') await result;
+        return { ok: true };
+      } catch (e) {
+        return { ok: false, reason: String(e).slice(0, 100) };
+      }
+    }, info.sitekey).catch(e => ({ ok: false, reason: String(e).slice(0, 100) }));
+    console.log('  turnstile execute:', JSON.stringify(apiResult));
+    await jitterSleep(1500);
+    const response = await getTurnstileResponse();
+    if (response?.token) {
+      info.tsTokenLen = response.token.length;
+      console.log(`  turnstile response ready source=${response.source} len=${response.token.length}`);
+    }
+  }
 
   // 只点链内按钮: 文案匹配 + href 不是广告域名 + 不 disabled
   const needTrigger = info.turnstile && !info.tsTokenLen && info.tsHtmlLen < 200 && info.hasTurnstileJs && stuckSteps >= 99 && triggerClicks < 2 && step - lastTriggerStep >= 4;
@@ -317,6 +348,13 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
   if (info.turnstile && !info.tsTokenLen && tsClicks < 4 && step - lastTsStep >= 2) {
     tsClicks++; lastTsStep = step;
     if (await clickTurnstileCheckbox()) await jitterSleep(4000);
+  }
+  if (info.turnstile && !info.tsTokenLen) {
+    const response = await getTurnstileResponse();
+    if (response?.token) {
+      info.tsTokenLen = response.token.length;
+      console.log(`  turnstile response ready source=${response.source} len=${response.token.length}`);
+    }
   }
 }
 await page.screenshot({ path: 'resolve-final.png' }).catch(() => {});
