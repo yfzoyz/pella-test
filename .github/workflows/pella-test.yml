@@ -1,0 +1,57 @@
+name: pella-test
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'probe=查原始JSON泄漏 / resolve=走广告链提取renewId / both'
+        type: choice
+        options: [probe, resolve, both]
+        default: probe
+      short_link:
+        description: '广告短链 (resolve 模式必填, 如 https://srnky.com/xxxx)'
+        type: string
+        default: ''
+      do_update:
+        description: 'probe 时是否先 POST renew/update'
+        type: boolean
+        default: true
+      use_proxy:
+        description: '是否走代理 (需 secret NODE_LINK, 节点链接 vless/vmess/trojan/hy2/tuic/anytls/socks)'
+        type: boolean
+        default: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: 安装依赖
+        run: npm install puppeteer-core undici --no-save
+
+      - name: 启动代理 (sing-box)
+        if: inputs.use_proxy
+        env:
+          NODE_LINK: ${{ secrets.NODE_LINK }}
+        run: bash setup_proxy.sh
+
+      - name: probe 原始 JSON
+        if: inputs.mode == 'probe' || inputs.mode == 'both'
+        env:
+          PELLA_ACCOUNT: ${{ secrets.PELLA_ACCOUNT }}
+          DO_UPDATE: ${{ inputs.do_update && '1' || '0' }}
+        run: node probe.mjs
+
+      - name: resolve 广告链
+        if: inputs.mode == 'resolve' || inputs.mode == 'both'
+        env:
+          SHORT_LINK: ${{ inputs.short_link }}
+          CHROME_PATH: /usr/bin/google-chrome
+        run: |
+          google-chrome --version || chromium-browser --version || true
+          node resolve.mjs
