@@ -1,7 +1,14 @@
 // 广告短链 headless 解析 v2: 走 srnky/cuty 链, 拦截 destination, 提取 renewId
 // v1 教训: 盲目 form submit 点进了 Taboola 广告。v2: 拦广告域名请求/导航,
 //         只点链内 Continue 类按钮, 每步转储页面按钮/表单结构便于诊断
-import puppeteer from 'puppeteer-core';
+let puppeteer;
+try {
+  const extra = (await import('puppeteer-extra')).default;
+  const stealth = (await import('puppeteer-extra-plugin-stealth')).default;
+  extra.use(stealth());
+  puppeteer = extra;
+  console.log('stealth enabled');
+} catch { puppeteer = (await import('puppeteer-core')).default; }
 
 const link = process.env.SHORT_LINK;
 if (!link) { console.error('SHORT_LINK 未设置'); process.exit(1); }
@@ -10,7 +17,7 @@ const AD_HOSTS = /(taboola|outbrain|doubleclick|googlesyndication|googleadservic
 
 const browser = await puppeteer.launch({
   executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome',
-  headless: 'new',
+  headless: process.env.HEADED === '1' ? false : 'new',
   args: ['--no-sandbox', '--disable-dev-shm-usage',
     '--disable-blink-features=AutomationControlled', '--lang=en-US',
     ...(process.env.PROXY_SERVER ? [`--proxy-server=${process.env.PROXY_SERVER}`] : [])]
@@ -84,14 +91,15 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
       .map(f => (f.src || '').slice(0, 110));
     const captchaEls = [...document.querySelectorAll('[class*="captcha" i], [id*="captcha" i], .h-captcha, .g-recaptcha')]
       .slice(0, 10).map(e => `${e.tagName}.${(e.className || '').toString().slice(0, 50)}#${e.id || ''} sitekey=${e.getAttribute('data-sitekey') || ''}`);
+    const tsToken = document.querySelector('input[name="cf-turnstile-response"]')?.value || '';
     const hidden = [...document.querySelectorAll('form input[type=hidden]')].slice(0, 15)
       .map(i => `${i.name}=${String(i.value).slice(0, 40)}`);
     const bodyText = document.body ? document.body.innerText.replace(/\s+/g, ' ').slice(0, 300) : '';
-    return { btns, forms, turnstile, bodyText, iframes, captchaEls, hidden };
+    return { btns, forms, turnstile, bodyText, iframes, captchaEls, hidden, tsTokenLen: tsToken.length };
   }).catch(e => ({ error: e.message.slice(0, 100) }));
 
   const title = await page.title().catch(() => '');
-  console.log(`\nstep ${step} url=${url.slice(0, 110)} title=${title.slice(0, 60)} turnstile=${info.turnstile} stuck=${stuckSteps}`);
+  console.log(`\nstep ${step} url=${url.slice(0, 110)} title=${title.slice(0, 60)} turnstile=${info.turnstile} tsTokenLen=${info.tsTokenLen} stuck=${stuckSteps}`);
   if (info.bodyText) console.log('  text:', info.bodyText.slice(0, 220));
   for (const b of (info.btns || [])) if (b.t) console.log(`  btn "${b.t}" id=${b.id} cls=${b.cls} dis=${b.dis} href=${b.href}`);
   for (const f of (info.forms || [])) console.log(`  form ${f.method} action=${f.action} id=${f.id}`);
