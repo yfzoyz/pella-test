@@ -103,7 +103,7 @@ try:
 
             current = driver.current_window_handle
             close_popups(driver, current)
-            prep = prepare_turnstile(driver)
+            prep = prepare_turnstile(driver) or {'ok': False, 'source': 'none'}
             print(f"sbase turnstile prep={prep}", flush=True)
 
             try:
@@ -114,7 +114,7 @@ try:
 
             for i in range(10):
                 sb.sleep(2)
-                tok = inject_token(driver)
+                tok = inject_token(driver) or {}
                 if tok.get('ok') or enabled(driver, 'button.btn-captcha'):
                     print(f"sbase token ready={i} {tok}", flush=True)
                     break
