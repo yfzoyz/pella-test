@@ -306,13 +306,18 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
       try {
         const container = document.querySelector('#captchaShortlink, .cf-turnstile, [id*="captcha" i]');
         const result = window.turnstile.execute(container, { sitekey, action: 'managed' });
-        if (result && typeof result.then === 'function') await result;
-        return { ok: true };
+        const value = result && typeof result.then === 'function' ? await result : result;
+        const token = typeof value === 'string' ? value : (value?.token || '');
+        return { ok: true, tokenLen: token.length, token };
       } catch (e) {
         return { ok: false, reason: String(e).slice(0, 100) };
       }
     }, info.sitekey).catch(e => ({ ok: false, reason: String(e).slice(0, 100) }));
-    console.log('  turnstile execute:', JSON.stringify(apiResult));
+    console.log('  turnstile execute:', JSON.stringify({ ...apiResult, token: apiResult.token ? `[len=${apiResult.token.length}]` : '' }));
+    if (apiResult.token) {
+      info.tsTokenLen = apiResult.token.length;
+      console.log(`  turnstile execute token ready len=${apiResult.token.length}`);
+    }
     await jitterSleep(1500);
     const response = await getTurnstileResponse();
     if (response?.token) {
