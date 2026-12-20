@@ -175,7 +175,7 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
     }).catch(e => ({ error: e.message.slice(0, 100) }));
     console.log('  ts-outer', dump.outer); console.log('  ts-display', dump.display, 'tsKeys', dump.tsKeys); console.log('  ts-resources', JSON.stringify(dump.resources));
   }
-  if (info.turnstile && !info.tsTokenLen && info.tsHtmlLen < 200 && stuckSteps === 3) {
+  if (false && info.turnstile && !info.tsTokenLen && stuckSteps === 3) {
     const r = await page.evaluate(() => {
       try {
         const el = document.querySelector('.cf-turnstile');
@@ -209,7 +209,7 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
   }
 
   // 只点链内按钮: 文案匹配 + href 不是广告域名 + 不 disabled
-  const needTrigger = info.turnstile && !info.tsTokenLen && info.tsHtmlLen < 200 && info.hasTurnstileJs && stuckSteps >= 8 && triggerClicks < 2 && step - lastTriggerStep >= 4;
+  const needTrigger = info.turnstile && !info.tsTokenLen && info.tsHtmlLen < 200 && info.hasTurnstileJs && stuckSteps >= 99 && triggerClicks < 2 && step - lastTriggerStep >= 4;
   if (needTrigger) { triggerClicks++; lastTriggerStep = step; console.log('  trigger-click submit (no iframe) #', triggerClicks); }
   const clicked = (info.turnstile && !info.tsTokenLen && !needTrigger) ? null : await page.evaluate((adSrc) => {
     const AD = new RegExp(adSrc, 'i');
@@ -232,6 +232,18 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
   console.log('  clicked:', clicked || '-');
   // Turnstile 复选框: 点 iframe 中心触发 managed challenge
   if (info.turnstile && !info.tsTokenLen) {
+    const tsFrame = page.frames().find(f => /challenges\.cloudflare\.com/.test(f.url()));
+    if (tsFrame) {
+      const el = await tsFrame.frameElement().catch(() => null);
+      const bb = el ? await el.boundingBox().catch(() => null) : null;
+      console.log('  ts frame box', JSON.stringify(bb));
+      if (bb && bb.width > 0) {
+        await page.mouse.move(bb.x + 10, bb.y + 10, { steps: 8 }).catch(() => {});
+        await page.mouse.click(bb.x + 28, bb.y + bb.height / 2, { delay: 120 }).catch(() => {});
+        console.log('  clicked ts checkbox via frame');
+        await sleep(8000);
+      }
+    }
     const box = await page.evaluate(() => {
       const f = document.querySelector('iframe[src*="challenges.cloudflare"]');
       if (!f) return null;
