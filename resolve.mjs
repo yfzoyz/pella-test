@@ -1,15 +1,12 @@
-// 广告短链 headless 解析: 走 srnky/cuty 链, 拦截 destination, 提取 renewId
-// 环境变量: SHORT_LINK (必填), CHROME_PATH (默认 google-chrome),
-//           CLAIM=1 时不拦截, 让 /renew/<id> 页面自动领取 (需先登录态, 本脚本无登录态,
-//           故 CLAIM 仅用于观察跳转; 真领取走 probe 的 token + POST /server/renew?id=)
-// 注意: 公开仓库日志可见 -> renewId 打码输出 (长度/字符集/首尾), 完整值只写 ::add-mask:: 后
-//       以 GitHub secret 形式遮蔽, 日志里显示 ***; 需要完整值时改私有仓库或本地跑
+// 广告短链 headless 解析 v2: 走 srnky/cuty 链, 拦截 destination, 提取 renewId
+// v1 教训: 盲目 form submit 点进了 Taboola 广告。v2: 拦广告域名请求/导航,
+//         只点链内 Continue 类按钮, 每步转储页面按钮/表单结构便于诊断
 import puppeteer from 'puppeteer-core';
 
 const link = process.env.SHORT_LINK;
 if (!link) { console.error('SHORT_LINK 未设置'); process.exit(1); }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const startHost = new URL(link).hostname.replace(/^www\./, '');
+const AD_HOSTS = /(taboola|outbrain|doubleclick|googlesyndication|googleadservices|adsterra|propellerads|popads|popcash|exoclick|juicyads|trafficjunky|hilltopads|clickadu|admaven|adcash|mgid|revcontent|zergnet|content\.ad|amazon-adsystem)/i;
 
 const browser = await puppeteer.launch({
   executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome',
@@ -26,12 +23,14 @@ let destination = null;
 await page.setRequestInterception(true);
 page.on('request', req => {
   const u = req.url();
-  // 拦截 pella renew 页: 记录 destination 后 abort, 避免自动领取
   if (/pella\.app\/renew\//.test(u) && process.env.CLAIM !== '1') {
     destination = u;
     req.abort().catch(() => {});
     return;
   }
+  let host = '';
+  try { host = new URL(u).hostname; } catch {}
+  if (AD_HOSTS.test(host)) { req.abort().catch(() => {}); return; }
   req.continue().catch(() => {});
 });
 page.on('response', r => {
@@ -39,52 +38,87 @@ page.on('response', r => {
   if (loc && /pella\.app\/renew\//.test(loc)) destination = loc;
 });
 page.on('framenavigated', f => {
-  if (f === page.mainFrame()) console.log('nav ->', f.url().slice(0, 120));
+  if (f === page.mainFrame()) console.log('nav ->', f.url().slice(0, 140));
 });
+page.on('dialog', d => d.dismiss().catch(() => {}));
 
 console.log('proxy:', process.env.PROXY_SERVER || 'direct');
 console.log('start:', link);
 try { await page.goto(link, { waitUntil: 'domcontentloaded', timeout: 60000 }); }
 catch (e) { console.log('goto:', e.message.slice(0, 120)); }
 
-const deadline = Date.now() + 180000; // 最多 3 分钟走链
+const deadline = Date.now() + 240000; // 最多 4 分钟走链
 let step = 0;
+let lastUrl = '';
+let stuckSteps = 0;
 while (!destination && Date.now() < deadline) {
   step++;
-  await sleep(3000);
-  const url = page.url();
-  if (/pella\.app\/renew\//.test(url)) { destination = url; break; }
-  // 关弹窗页
+  await sleep(step === 1 ? 8000 : 4000); // 首屏等计时/Turnstile
   for (const p of await browser.pages()) {
     if (p !== page) { console.log('close popup:', p.url().slice(0, 80)); await p.close().catch(() => {}); }
   }
-  // 点 Continue / Get Link / Verify 等按钮 (可见且可点)
-  const clicked = await page.evaluate(() => {
-    const els = [...document.querySelectorAll('a, button, input[type=submit]')];
-    const cand = els.filter(e => {
-      const t = (e.innerText || e.value || '').trim().toLowerCase();
-      const r = e.getBoundingClientRect();
-      return r.width > 0 && r.height > 0 && !e.disabled &&
-        /continue|get link|verify|proceed|i am human|click here|next|unlock|go to/.test(t);
-    });
-    if (cand.length) { cand[0].click(); return (cand[0].innerText || cand[0].value || '').trim().slice(0, 40); }
-    // ShrinkEarn 经典表单兜底
-    const f = document.querySelector('#link-view form, form[action*="links"]');
-    if (f) { HTMLFormElement.prototype.submit.call(f); return '(form submit)'; }
-    return null;
-  }).catch(() => null);
-  const title = await page.title().catch(() => '');
-  console.log(`step ${step} url=${url.slice(0, 100)} title=${title.slice(0, 60)} clicked=${clicked || '-'}`);
-}
+  const url = page.url();
+  if (/pella\.app\/renew\//.test(url)) { destination = url; break; }
+  if (AD_HOSTS.test(url)) {
+    console.log('landed on ad host, goBack:', url.slice(0, 80));
+    await page.goBack({ waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
+    continue;
+  }
+  stuckSteps = (url === lastUrl) ? stuckSteps + 1 : 0;
+  lastUrl = url;
 
+  const info = await page.evaluate(() => {
+    const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+    const btns = [...document.querySelectorAll('a, button, input[type=submit], input[type=button]')]
+      .filter(vis).slice(0, 25)
+      .map(e => ({
+        t: (e.innerText || e.value || '').trim().replace(/\s+/g, ' ').slice(0, 40),
+        href: (e.href || '').slice(0, 90), id: e.id || '', cls: (e.className || '').toString().slice(0, 40),
+        dis: !!e.disabled
+      }));
+    const forms = [...document.querySelectorAll('form')].slice(0, 6)
+      .map(f => ({ action: (f.action || '').slice(0, 90), method: f.method, id: f.id || '' }));
+    const turnstile = !!document.querySelector('.cf-turnstile, iframe[src*="challenges.cloudflare"]');
+    const bodyText = document.body ? document.body.innerText.replace(/\s+/g, ' ').slice(0, 300) : '';
+    return { btns, forms, turnstile, bodyText };
+  }).catch(e => ({ error: e.message.slice(0, 100) }));
+
+  const title = await page.title().catch(() => '');
+  console.log(`\nstep ${step} url=${url.slice(0, 110)} title=${title.slice(0, 60)} turnstile=${info.turnstile} stuck=${stuckSteps}`);
+  if (info.bodyText) console.log('  text:', info.bodyText.slice(0, 220));
+  for (const b of (info.btns || [])) if (b.t) console.log(`  btn "${b.t}" id=${b.id} cls=${b.cls} dis=${b.dis} href=${b.href}`);
+  for (const f of (info.forms || [])) console.log(`  form ${f.method} action=${f.action} id=${f.id}`);
+
+  // 只点链内按钮: 文案匹配 + href 不是广告域名 + 不 disabled
+  const clicked = await page.evaluate((adSrc) => {
+    const AD = new RegExp(adSrc, 'i');
+    const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+    const cand = [...document.querySelectorAll('a, button, input[type=submit]')]
+      .filter(e => {
+        const t = (e.innerText || e.value || '').trim().toLowerCase();
+        if (!vis(e) || e.disabled) return false;
+        if (e.href && AD.test(e.href)) return false;
+        return /^(continue|get link|verify|proceed|i'?m not a robot|i am human|click here to continue|next|unlock|go to link|download|free access)/.test(t)
+          || /continue|get link/.test(t);
+      });
+    if (cand.length) {
+      cand[0].scrollIntoView();
+      cand[0].click();
+      return (cand[0].innerText || cand[0].value || '').trim().slice(0, 40);
+    }
+    return null;
+  }, AD_HOSTS.source).catch(() => null);
+  console.log('  clicked:', clicked || '-');
+}
+await page.screenshot({ path: 'resolve-final.png' }).catch(() => {});
 await browser.close();
+
 if (destination) {
   const id = destination.split('/renew/')[1]?.split(/[/?#]/)[0] || '';
   console.log(`::add-mask::${id}`);
   console.log(`DESTINATION_FOUND host=${new URL(destination).hostname}`);
   console.log(`renewId len=${id.length} charset=${/^[0-9a-f-]+$/i.test(id) ? 'hex/uuid' : /^[A-Za-z0-9_-]+$/.test(id) ? 'base62/urlsafe' : 'other'} head=${id.slice(0, 2)} tail=${id.slice(-2)}`);
-  console.log('完整 renewId 已 add-mask, 日志中不可见; 领取需 token 调 POST /server/renew?id=<renewId>');
 } else {
-  console.log('DESTINATION_NOT_FOUND (链未走完: 可能卡 Turnstile/计时/博客跳转)');
+  console.log('DESTINATION_NOT_FOUND');
   process.exit(2);
 }
