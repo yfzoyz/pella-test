@@ -1,12 +1,15 @@
 name: pella-test
 
 on:
+  schedule:
+    # 每 6 小时自动领取 (UTC); 链接 24h 刷新, 已领的自动跳过
+    - cron: '17 */6 * * *'
   workflow_dispatch:
     inputs:
       mode:
         description: 'probe=查原始JSON泄漏 / resolve=走广告链提取renewId / both'
         type: choice
-        options: [probe, resolve, claim, bypass, both]
+        options: [auto, probe, resolve, claim, bypass, both]
         default: probe
       short_link:
         description: '广告短链 (resolve 模式必填, 如 https://srnky.com/xxxx)'
@@ -33,7 +36,7 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -44,7 +47,7 @@ jobs:
         run: npm install puppeteer-core puppeteer-extra puppeteer-extra-plugin-stealth undici --no-save
 
       - name: 启动 VPNGate 出口 (OpenVPN)
-        if: inputs.egress == 'vpngate'
+        if: inputs.egress == 'vpngate' || github.event_name == 'schedule' || inputs.mode == 'auto'
         env:
           VPNGATE_SUB_URL: ${{ secrets.VPNGATE_SUB_URL }}
           VPNGATE_OFFSET: ${{ inputs.vpngate_offset }}
@@ -91,3 +94,14 @@ jobs:
         run: |
           google-chrome --version || true
           xvfb-run -a -s "-screen 0 1280x800x24" node resolve.mjs
+
+      - name: auto 定时自动领取
+        if: inputs.mode == 'auto' || github.event_name == 'schedule'
+        env:
+          PELLA_ACCOUNT: ${{ secrets.PELLA_ACCOUNT }}
+          VPNGATE_SUB_URL: ${{ secrets.VPNGATE_SUB_URL }}
+          CAPSOLVER_KEY: ${{ secrets.CAPSOLVER_KEY }}
+          CHROME_PATH: /usr/bin/google-chrome
+        run: |
+          google-chrome --version || true
+          node auto.mjs
