@@ -86,6 +86,9 @@ page.on('framenavigated', f => {
   if (f === page.mainFrame()) console.log('nav ->', f.url().slice(0, 140));
 });
 page.on('dialog', d => d.dismiss().catch(() => {}));
+page.on('console', m => { if (['error','warning'].includes(m.type())) console.log('console', m.type(), m.text().slice(0, 160)); });
+page.on('pageerror', e => console.log('pageerror', String(e).slice(0, 160)));
+page.on('requestfailed', r => console.log('reqfailed', r.url().slice(0, 110), r.failure()?.errorText));
 
 console.log('proxy:', process.env.PROXY_SERVER || 'direct');
 console.log('start:', link);
@@ -143,11 +146,11 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
       }
     }
     const tsEl2 = document.querySelector('.cf-turnstile');
-    return { btns, forms, turnstile, bodyText, iframes, captchaEls, hidden, tsTokenLen: tsToken.length, sitekey, iframeCount: document.querySelectorAll('iframe').length, tsHtmlLen: tsEl2 ? tsEl2.innerHTML.length : -1 };
+    return { btns, forms, turnstile, bodyText, iframes, captchaEls, hidden, tsTokenLen: tsToken.length, sitekey, iframeCount: document.querySelectorAll('iframe').length, tsHtmlLen: tsEl2 ? tsEl2.innerHTML.length : -1, hasTurnstileJs: typeof window.turnstile !== 'undefined' };
   }).catch(e => ({ error: e.message.slice(0, 100) }));
 
   const title = await page.title().catch(() => '');
-  console.log(`\nstep ${step} url=${url.slice(0, 110)} title=${title.slice(0, 60)} turnstile=${info.turnstile} tsTokenLen=${info.tsTokenLen} stuck=${stuckSteps} iframes=${info.iframeCount} tsHtmlLen=${info.tsHtmlLen} sitekey=${info.sitekey ? info.sitekey.slice(0,10)+'...' : '-'}`);
+  console.log(`\nstep ${step} url=${url.slice(0, 110)} title=${title.slice(0, 60)} turnstile=${info.turnstile} tsTokenLen=${info.tsTokenLen} stuck=${stuckSteps} iframes=${info.iframeCount} tsHtmlLen=${info.tsHtmlLen} sitekey=${info.sitekey ? info.sitekey.slice(0,10)+'...' : '-'} tsJs=${info.hasTurnstileJs}`);
   if (info.bodyText) console.log('  text:', info.bodyText.slice(0, 220));
   for (const b of (info.btns || [])) if (b.t) console.log(`  btn "${b.t}" id=${b.id} cls=${b.cls} dis=${b.dis} href=${b.href}`);
   for (const f of (info.forms || [])) console.log(`  form ${f.method} action=${f.action} id=${f.id}`);
@@ -178,7 +181,7 @@ while (!destination && Date.now() < deadline && stuckSteps < maxStuck) {
   }
 
   // 只点链内按钮: 文案匹配 + href 不是广告域名 + 不 disabled
-  const needTrigger = info.turnstile && !info.tsTokenLen && !info.iframeCount && stuckSteps >= 3 && triggerClicks < 2 && step - lastTriggerStep >= 4;
+  const needTrigger = info.turnstile && !info.tsTokenLen && info.tsHtmlLen < 200 && stuckSteps >= 2 && triggerClicks < 2 && step - lastTriggerStep >= 4;
   if (needTrigger) { triggerClicks++; lastTriggerStep = step; console.log('  trigger-click submit (no iframe) #', triggerClicks); }
   const clicked = (info.turnstile && !info.tsTokenLen && !needTrigger) ? null : await page.evaluate((adSrc) => {
     const AD = new RegExp(adSrc, 'i');
