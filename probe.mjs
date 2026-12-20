@@ -3,6 +3,15 @@
 //           DO_UPDATE=1 时额外 POST renew/update 并转储响应体
 // 注意: 公开仓库的 Actions 日志任何人可见 -> renewId 只输出长度/字符集/首尾2位, 短链打码
 const API = 'https://api.pella.app';
+// 代理: setup_proxy.sh 写入 HTTPS_PROXY=http://127.0.0.1:1081 (sing-box http 入站)
+const proxyUrl = process.env.HTTPS_PROXY || process.env.https_proxy || process.env.HTTP_PROXY || process.env.http_proxy;
+if (proxyUrl) {
+  const { ProxyAgent, setGlobalDispatcher } = await import('undici');
+  setGlobalDispatcher(new ProxyAgent(proxyUrl));
+  console.log('proxy enabled:', proxyUrl.replace(/\/\/.*@/, '//***@'));
+} else {
+  console.log('proxy: direct');
+}
 const H = token => ({
   'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json',
   'Origin': 'https://www.pella.app', 'Referer': 'https://www.pella.app/',
