@@ -108,7 +108,7 @@ def try_node(node):
               f"(country={info.get('countryCode')}, hosting={info.get('hosting')})")
         return False
     # cuttty 可达性：状态码 + 内容都要对（403 是 Cloudflare 对 curl 的
-    # bot 拦截，页面里仍有 falix 字样，说明链路通，浏览器能过）。
+    # bot 拦截，页面里仍有 cuty 字样，说明链路通，浏览器能过）。
     # 只看状态码会放过链路半通的节点，浏览器打开是错误页。
     ok = False
     for _ in range(2):
