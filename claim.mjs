@@ -37,9 +37,10 @@ async function login(email, password) {
   if (!token) throw new Error('login ok but no token');
   return token;
 }
-async function api(token, method, path, body) {
+async function api(token, method, path, body, extraHeaders) {
   const r = await fetch(`${API}${path}`, {
-    method, headers: H(token), body: body === undefined ? undefined : JSON.stringify(body)
+    method, headers: { ...H(token), ...(extraHeaders || {}) },
+    body: body === undefined ? undefined : JSON.stringify(body)
   });
   const text = await r.text();
   let json = null; try { json = JSON.parse(text); } catch {}
@@ -62,9 +63,20 @@ for (const acc of accounts) {
     for (const l of links) {
       console.log(`link reward=${l.reward}h claimed=${l.claimed} id=${maskId(l.id)} host=${(() => { try { return new URL(l.link).hostname; } catch { return '?'; } })()}`);
       if (l.claimed || !l.id) { console.log('  skip'); continue; }
-      const res = await api(token, 'POST', `/server/renew?id=${l.id}`, {});
-      console.log(`  POST /server/renew?id=<id> -> ${res.status}`, JSON.stringify(res.json ?? res.text).slice(0, 300));
-      await new Promise(r => setTimeout(r, 1000));
+      const variants = [
+        ['POST id + Referer /renew/<id>', () => api(token, 'POST', `/server/renew?id=${l.id}`, {},
+          { Referer: `https://pella.app/renew/${l.id}`, Origin: 'https://pella.app' })],
+        ['GET id', () => api(token, 'GET', `/server/renew?id=${l.id}`)],
+        ['POST body {id}', () => api(token, 'POST', `/server/renew`, { id: l.id })],
+        ['POST id=<serverId>', () => api(token, 'POST', `/server/renew?id=${server.id}`, {})],
+        ['POST invalid id (diagnostic)', () => api(token, 'POST', `/server/renew?id=${'0'.repeat(64)}`, {})],
+      ];
+      for (const [name, fn] of variants) {
+        const res = await fn();
+        console.log(`  ${name} -> ${res.status}`, JSON.stringify(res.json ?? res.text).slice(0, 300));
+        if (res.json?.success) { console.log('  >>> CLAIM SUCCESS via', name); break; }
+        await new Promise(r => setTimeout(r, 800));
+      }
     }
     const after = (await api(token, 'GET', `/server/detailed?id=${server.id}`)).json;
     console.log(`after: status=${after?.status} expiry=${after?.expiry}`);
