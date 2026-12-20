@@ -133,8 +133,19 @@ def try_node(node):
     for host in ("brunhild.challenges.cloudflare.com", "cuttty.com"):
         r = run(f"python3 -c \"import socket;print(socket.gethostbyname('{host}'))\"", timeout=15)
         print(f"[INFO] resolve {host} -> {r.stdout.strip()[:40] or 'FAIL'}")
-    r = run("curl -s --max-time 15 -H 'accept: application/dns-json' 'https://cloudflare-dns.com/dns-query?name=brunhild.challenges.cloudflare.com&type=A'", timeout=20)
-    print(f"[INFO] DoH brunhild -> {r.stdout.strip()[:160]}")
+    # UDP DNS 被节点过滤 *.challenges.cloudflare.com: 用 DoH 查 IP 写 /etc/hosts
+    import json as _json
+    for host in ("brunhild.challenges.cloudflare.com", "challenges.cloudflare.com"):
+        r = run(f"curl -s --max-time 15 -H 'accept: application/dns-json' 'https://cloudflare-dns.com/dns-query?name={host}&type=A'", timeout=20)
+        try:
+            ans = [a["data"] for a in _json.loads(r.stdout).get("Answer", []) if a.get("type") == 1]
+        except Exception:
+            ans = []
+        print(f"[INFO] DoH {host} -> {ans[:2]}")
+        if ans:
+            run(f"echo '{ans[0]} {host}' | sudo tee -a /etc/hosts > /dev/null", timeout=10)
+    r = run("python3 -c \"import socket;print(socket.gethostbyname('brunhild.challenges.cloudflare.com'))\"", timeout=15)
+    print(f"[INFO] hosts 后 resolve brunhild -> {r.stdout.strip()[:40] or 'FAIL'}")
     print(f"[INFO] ✅ VPNGate 家宽出口已连接: {node['name']} "
           f"({info.get('countryCode')})")
     return True
