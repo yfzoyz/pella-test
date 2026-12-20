@@ -125,6 +125,11 @@ def try_node(node):
     if not ok:
         print(f"[WARN] {node['name']} cuttty 不可达 (HTTP {code.strip()})")
         return False
+    # DNS 修复: 节点推送的 DNS 解析不了 *.challenges.cloudflare.com
+    # (ERR_NAME_NOT_RESOLVED -> Turnstile captcha-unavailable), 换公共 DNS
+    run("sudo rm -f /etc/resolv.conf && printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' | sudo tee /etc/resolv.conf > /dev/null", timeout=15)
+    r = run("getent hosts challenges.cloudflare.com | head -1", timeout=15)
+    print(f"[INFO] DNS 已换 1.1.1.1, challenges.cloudflare.com -> {r.stdout.strip()[:60] or '解析失败'}")
     print(f"[INFO] ✅ VPNGate 家宽出口已连接: {node['name']} "
           f"({info.get('countryCode')})")
     return True
