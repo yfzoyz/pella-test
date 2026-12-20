@@ -32,7 +32,7 @@ jobs:
           node-version: '20'
 
       - name: 安装依赖
-        run: npm install puppeteer-core undici --no-save
+        run: npm install puppeteer-core puppeteer-extra puppeteer-extra-plugin-stealth undici --no-save
 
       - name: 启动代理 (sing-box)
         if: inputs.use_proxy
@@ -65,6 +65,7 @@ jobs:
         env:
           SHORT_LINK: ${{ inputs.short_link }}
           CHROME_PATH: /usr/bin/google-chrome
+          HEADED: '1'
         run: |
-          google-chrome --version || chromium-browser --version || true
-          node resolve.mjs
+          google-chrome --version || true
+          xvfb-run -a -s "-screen 0 1280x800x24" node resolve.mjs
