@@ -1,5 +1,6 @@
 import os
 import sys
+import traceback
 from seleniumbase import SB
 
 LINK = os.environ.get("SHORT_LINK", "").strip()
@@ -45,58 +46,62 @@ def click_submit(driver):
             pass
     return None
 
-with SB(uc=True, xvfb=True, headed=True, incognito=True, headless=False,
-        proxy=PROXY or None,
-        chromium_arg=f"--no-sandbox,--disable-dev-shm-usage,--disable-gpu,--window-size=1280,800,--lang=en-US") as sb:
-    driver = sb.driver
-    sb.uc_open_with_reconnect(LINK, 10)
-    sb.sleep(8)
+try:
+    with SB(uc=True, xvfb=True, headless=False,
+            proxy=PROXY or None,
+            chromium_arg="--no-sandbox,--disable-dev-shm-usage,--disable-gpu") as sb:
+        driver = sb.driver
+        sb.uc_open_with_reconnect(LINK, 10)
+        sb.sleep(8)
 
-    for attempt in range(1, 7):
-        url = driver.current_url or ""
-        print(f"sbase attempt={attempt} url={url[:120]}", flush=True)
-        if "/renew/" in url and "pella.app" in url:
-            break
+        for attempt in range(1, 7):
+            url = driver.current_url or ""
+            print(f"sbase attempt={attempt} url={url[:120]}", flush=True)
+            if "/renew/" in url and "pella.app" in url:
+                break
 
-        current = driver.current_window_handle
-        close_popups(driver, current)
+            current = driver.current_window_handle
+            close_popups(driver, current)
 
-        try:
-            sb.uc_gui_click_captcha()
-            print(f"sbase captcha click={attempt}", flush=True)
-        except Exception as exc:
-            print(f"sbase captcha error={str(exc)[:120]}", flush=True)
-
-        sb.sleep(3)
-        current = driver.current_window_handle
-        close_popups(driver, current)
-
-        clicked = click_submit(driver)
-        if clicked:
-            print(f"sbase submit clicked={clicked}", flush=True)
-            sb.sleep(7)
-
-        url = driver.current_url or ""
-        if "pella.app" not in url:
-            print(f"sbase ad redirect={url[:100]} back", flush=True)
             try:
-                driver.back()
-            except Exception:
-                pass
-            sb.sleep(4)
+                sb.uc_gui_click_captcha()
+                print(f"sbase captcha click={attempt}", flush=True)
+            except Exception as exc:
+                print(f"sbase captcha error={str(exc)[:160]}", flush=True)
 
-    final = driver.current_url or ""
-    print(f"sbase final url={final[:140]}", flush=True)
-    if "/renew/" in final and "pella.app" in final:
-        for _ in range(30):
-            try:
-                if "claiming" not in driver.page_source.lower():
-                    break
-            except Exception:
-                pass
-            sb.sleep(2)
-        print(f"sbase renew_done url={final[:120]}", flush=True)
-        sys.exit(0)
+            sb.sleep(3)
+            current = driver.current_window_handle
+            close_popups(driver, current)
+
+            clicked = click_submit(driver)
+            if clicked:
+                print(f"sbase submit clicked={clicked}", flush=True)
+                sb.sleep(7)
+
+            url = driver.current_url or ""
+            if "pella.app" not in url:
+                print(f"sbase ad redirect={url[:100]} back", flush=True)
+                try:
+                    driver.back()
+                except Exception:
+                    pass
+                sb.sleep(4)
+
+        final = driver.current_url or ""
+        print(f"sbase final url={final[:140]}", flush=True)
+        if "/renew/" in final and "pella.app" in final:
+            for _ in range(30):
+                try:
+                    if "claiming" not in driver.page_source.lower():
+                        break
+                except Exception:
+                    pass
+                sb.sleep(2)
+            print(f"sbase renew_done url={final[:120]}", flush=True)
+            sys.exit(0)
+except Exception:
+    traceback.print_exc()
+    sys.exit(1)
 
 print("sbase destination_not_found", flush=True)
 sys.exit(2)
