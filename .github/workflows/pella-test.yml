@@ -112,6 +112,7 @@ jobs:
           VPNGATE_SUB_URL: ${{ secrets.VPNGATE_SUB_URL }}
           CAPSOLVER_KEY: ${{ secrets.CAPSOLVER_KEY }}
           CHROME_PATH: /usr/bin/google-chrome
+          EGRESS: ${{ inputs.egress || 'vpngate' }}
         run: |
           google-chrome --version || true
           node auto.mjs
