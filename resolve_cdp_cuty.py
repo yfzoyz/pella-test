@@ -128,9 +128,9 @@ def cur_url(sb):
 
 def visible_cdp(sb, selector):
     try:
-        return bool(js(sb, "const e=document.querySelector(%r); if(!e) return false;"
+        return bool(js(sb, "(()=>{const e=document.querySelector(%r); if(!e) return false;"
                            "const r=e.getBoundingClientRect(),s=getComputedStyle(e);"
-                           "return r.height>0 && s.display!=='none' && s.visibility!=='hidden'" % selector))
+                           "return r.height>0 && s.display!=='none' && s.visibility!=='hidden'})()" % selector))
     except Exception:
         return False
 
@@ -140,15 +140,15 @@ def click_sel(sb, selector):
         try: fn(selector); return True
         except Exception as e: print("cdp click error", str(e)[:100], flush=True)
     try:
-        js(sb, "const e=document.querySelector(%r); if(e) e.click(); return !!e" % selector)
+        js(sb, "(()=>{const e=document.querySelector(%r); if(e) e.click(); return !!e})()" % selector)
         return True
     except Exception:
         return False
 
 def token_len_cdp(sb):
     try:
-        return js(sb, "const i=document.querySelector('[name=\"cf-turnstile-response\"]');"
-                      "return i && i.value ? i.value.length : 0") or 0
+        return js(sb, "(()=>{const i=document.querySelector('[name=\"cf-turnstile-response\"]');"
+                      "return i && i.value ? i.value.length : 0})()") or 0
     except Exception:
         return 0
 
