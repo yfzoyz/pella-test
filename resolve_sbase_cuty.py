@@ -255,10 +255,19 @@ try:
                 print(f"sbase-cuty token ready len={token_len(sb)}", flush=True)
                 break
             try:
-                sb.uc_gui_click_captcha()
-                print("sbase-cuty uc_gui_click_captcha done", flush=True)
+                from selenium.webdriver.common.action_chains import ActionChains
+                div = sb.find_element(".cf-turnstile,[data-sitekey]")
+                sb.driver.execute_script("arguments[0].scrollIntoView({block:'center'})", div)
+                sb.sleep(1)
+                ActionChains(sb.driver).move_to_element_with_offset(div, 30, 34).pause(0.6).click().perform()
+                print("sbase-cuty div checkbox click done", flush=True)
             except Exception as e:
-                print("sbase-cuty captcha click error", str(e)[:140], flush=True)
+                print("sbase-cuty div click error", str(e)[:140], flush=True)
+                try:
+                    sb.uc_gui_click_captcha()
+                    print("sbase-cuty uc_gui_click_captcha done", flush=True)
+                except Exception as e2:
+                    print("sbase-cuty captcha click error", str(e2)[:140], flush=True)
             sb.sleep(10); close_popups(sb)
         # 3) I am not a robot submit
         captcha_btn = 'button#submit-button[data-ref="captcha"]'
