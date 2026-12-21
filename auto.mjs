@@ -7,7 +7,7 @@ import { readFileSync, existsSync } from 'node:fs';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const API = 'https://api.pella.app';
 const V = '__clerk_api_version=2025-11-10&_clerk_js_version=5.125.3';
-const MAX_ATTEMPTS = 3;
+const MAX_ATTEMPTS = Number(process.env.ATTEMPTS || 3);
 const EGRESS = process.env.EGRESS || 'vpngate';
 
 function sh(cmd, timeout = 20000) {
