@@ -6,7 +6,7 @@ on:
       mode:
         description: 'probe=查原始JSON泄漏 / resolve=走广告链提取renewId / both'
         type: choice
-        options: [auto, probe, probe_one, resolve, claim, bypass, both]
+        options: [auto, probe, probe_one, resolve, claim, bypass, both, hidden]
         default: probe
       short_link:
         description: '广告短链 (resolve 模式必填, 如 https://srnky.com/xxxx)'
@@ -104,6 +104,12 @@ jobs:
           HEADED: '1'
         run: |
           xvfb-run -a -s "-screen 0 1280x800x24" node probe_one.mjs
+
+      - name: hidden 隐藏接口探针
+        if: inputs.mode == 'hidden'
+        env:
+          PELLA_ACCOUNT: ${{ secrets.PELLA_ACCOUNT }}
+        run: node probe_hidden.mjs
 
       - name: auto 定时自动领取
         if: inputs.mode == 'auto' || github.event_name == 'schedule'
