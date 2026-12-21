@@ -172,7 +172,8 @@ def visible(sb, selector):
 destination = None
 try:
     args = ("--disable-blink-features=AutomationControlled,"
-            "--no-sandbox,--disable-dev-shm-usage,--disable-gpu,--window-size=1920,1080")
+            "--no-sandbox,--disable-dev-shm-usage,--disable-gpu,--window-size=1920,1080,"
+            "--disable-web-security,--allow-running-insecure-content")
     with SB(uc=True, xvfb=True, headed=True, incognito=True, headless=False,
             proxy=PROXY, chromium_arg=args) as sb:
         try:
