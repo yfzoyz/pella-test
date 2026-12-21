@@ -211,6 +211,38 @@ try:
                 pass
             print(f"sbase-cuty captcha round {i} btn={btn_found} disabled={disabled!r} tokenLen={token_len(sb)}", flush=True)
             diag(sb, f"captcha{i}")
+            if i == 0:
+                try:
+                    r = sb.driver.execute_script('''
+                      const d=document.querySelector(".cf-turnstile,[data-sitekey]");
+                      const out={sitekeyLen:(d&&d.getAttribute("data-sitekey")||"").length,
+                                 divAttrs:d?[...d.attributes].map(a=>a.name):[],
+                                 divHtml:(d?d.innerHTML.slice(0,200):"")};
+                      try{
+                        if(d && window.turnstile && !d.querySelector("iframe")){
+                          out.widgetId=String(window.turnstile.render(d,{
+                            sitekey:d.getAttribute("data-sitekey"),
+                            callback:t=>{const inp=document.querySelector("[name=cf-turnstile-response]"); if(inp) inp.value=t;},
+                            "error-callback":c=>{window.__tsErr=String(c);},
+                            "expired-callback":()=>{window.__tsErr="expired";}
+                          }));
+                        }
+                      }catch(e){ out.renderErr=String(e).slice(0,160); }
+                      return out;
+                    ''')
+                    print("sbase-cuty manual render", r, flush=True)
+                    sb.sleep(5)
+                    err = sb.driver.execute_script("return window.__tsErr||null")
+                    print("sbase-cuty tsErr", err, "tokenLen", token_len(sb), flush=True)
+                    diag(sb, "after-render")
+                except Exception as e:
+                    print("sbase-cuty manual render error", str(e)[:160], flush=True)
+                try:
+                    logs = sb.driver.get_log("browser")[-15:]
+                    for lg in logs:
+                        print("sbase-cuty console", lg.get("level"), str(lg.get("message"))[:200], flush=True)
+                except Exception as e:
+                    print("sbase-cuty console error", str(e)[:100], flush=True)
             if i in (0, 3):
                 try:
                     import os as _os; _os.makedirs("screenshots", exist_ok=True)
