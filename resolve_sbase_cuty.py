@@ -107,6 +107,21 @@ def claim_api(renew_id):
     except Exception as e:
         print("after check error", str(e)[:120], flush=True)
 
+def diag(sb, tag):
+    try:
+        info = sb.driver.execute_script('''
+          const inputs=[...document.querySelectorAll("input")].map(i=>[i.name||i.id||i.type,(i.value||"").length]);
+          const frames=[...document.querySelectorAll("iframe")].map(f=>{try{return new URL(f.src).host}catch(e){return "?"}});
+          const btn=document.querySelector("#submit-button");
+          return {inputs, frames, btnRef: btn?btn.getAttribute("data-ref"):null,
+                  btnDisabled: btn?btn.hasAttribute("disabled"):null,
+                  turnstile: !!document.querySelector(".cf-turnstile,[data-sitekey]"),
+                  title: document.title.slice(0,60)};
+        ''')
+        print(f"sbase-cuty diag {tag} {info}", flush=True)
+    except Exception as e:
+        print(f"sbase-cuty diag {tag} error", str(e)[:120], flush=True)
+
 def close_popups(sb):
     try:
         handles = sb.driver.window_handles
@@ -152,8 +167,7 @@ def visible(sb, selector):
 
 destination = None
 try:
-    args = (f"--user-agent={UA},"
-            "--disable-blink-features=AutomationControlled,"
+    args = ("--disable-blink-features=AutomationControlled,"
             "--no-sandbox,--disable-dev-shm-usage,--disable-gpu,--window-size=1920,1080")
     with SB(uc=True, xvfb=True, headed=True, incognito=True, headless=False,
             proxy=PROXY, chromium_arg=args) as sb:
@@ -192,9 +206,7 @@ try:
             except Exception:
                 pass
             print(f"sbase-cuty captcha round {i} btn={btn_found} disabled={disabled!r} tokenLen={token_len(sb)}", flush=True)
-            if btn_found and disabled is None:
-                print("sbase-cuty captcha passed (submit enabled)", flush=True)
-                break
+            diag(sb, f"captcha{i}")
             if token_len(sb) > 200:
                 print(f"sbase-cuty token ready len={token_len(sb)}", flush=True)
                 break
