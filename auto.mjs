@@ -56,7 +56,7 @@ async function collectLinks() {
       const links = det?.renew_links || det?.server?.renew_links || srv.renew_links || [];
       for (const l of links) {
         console.log(`auto: link host=${safeHost(l.link)} reward=${l.reward} claimed=${l.claimed}`);
-        if (!l.claimed && l.link) tasks.push({ link: l.link, reward: l.reward, accountLine: line, id: l.id || '', serverId: srv.id });
+        if ((!l.claimed || process.env.INCLUDE_CLAIMED === '1') && l.link) tasks.push({ link: l.link, reward: l.reward, accountLine: line, id: l.id || '', serverId: srv.id });
       }
     }
   }
@@ -93,8 +93,8 @@ async function ensureVpn(attempt) {
 
 function runChild(cmd, args, env, timeoutMs) {
   return new Promise(resolve => {
-    const child = spawn(cmd, args, { env, stdio: 'inherit' });
-    const timer = setTimeout(() => { console.log(`auto: child timeout ${timeoutMs}ms, kill`); child.kill('SIGKILL'); }, timeoutMs);
+    const child = spawn(cmd, args, { env, stdio: 'inherit', detached: true });
+    const timer = setTimeout(() => { console.log(`auto: child timeout ${timeoutMs}ms, kill`); try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); } }, timeoutMs);
     child.on('error', () => { clearTimeout(timer); resolve(1); });
     child.on('close', code => { clearTimeout(timer); resolve(code ?? 1); });
   });
@@ -117,7 +117,7 @@ for (const task of tasks) {
       SHORT_LINK: task.link,
       LINK_ID: task.id || '',
       SERVER_ID: task.serverId || '',
-      CLAIM: '1',
+      CLAIM: process.env.CLAIM ?? '1',
       IS_PROXY: EGRESS,
       PELLA_ACCOUNT: task.accountLine,
       CHROME_PATH: process.env.CHROME_PATH || '/usr/bin/google-chrome',
