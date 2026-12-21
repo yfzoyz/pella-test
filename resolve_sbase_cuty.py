@@ -261,7 +261,7 @@ try:
                 div = sb.find_element(".cf-turnstile,[data-sitekey]")
                 sb.driver.execute_script("arguments[0].scrollIntoView({block:'center'})", div)
                 sb.sleep(1)
-                ActionChains(sb.driver).move_to_element_with_offset(div, 30, 34).pause(0.6).click().perform()
+                ActionChains(sb.driver).move_to_element_with_offset(div, -135, 0).pause(0.6).click().perform()
                 print("sbase-cuty div checkbox click done", flush=True)
             except Exception as e:
                 print("sbase-cuty div click error", str(e)[:140], flush=True)
