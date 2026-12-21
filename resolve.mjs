@@ -17,6 +17,10 @@ if (host.endsWith('srnky.com')) {
   process.exit(await run(python, ['resolve_sbase.py']));
 }
 if (host.endsWith('cuty.io') || host.endsWith('cuttty.com')) {
+  if (process.env.CUTY_CDP === '1') {
+    console.log('resolver: cuty -> SeleniumBase CDP Mode');
+    process.exit(await run(python, ['resolve_cdp_cuty.py']));
+  }
   console.log('resolver: cuty -> SeleniumBase UC (pella-sb flow)');
   process.exit(await run(python, ['resolve_sbase_cuty.py']));
 }
