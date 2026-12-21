@@ -41,6 +41,10 @@ on:
         description: 'auto 每条链接尝试次数'
         type: string
         default: '3'
+      cuty_cdp:
+        description: 'cuty 走 CDP Mode 路径'
+        type: boolean
+        default: false
 
 jobs:
   test:
@@ -134,6 +138,7 @@ jobs:
           INCLUDE_CLAIMED: ${{ inputs.include_claimed && '1' || '0' }}
           CLAIM: ${{ inputs.claim == false && '0' || '1' }}
           ATTEMPTS: ${{ inputs.attempts || '3' }}
+          CUTY_CDP: ${{ inputs.cuty_cdp && '1' || '0' }}
         run: |
           google-chrome --version || true
           node auto.mjs
