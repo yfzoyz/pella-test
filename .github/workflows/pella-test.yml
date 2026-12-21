@@ -29,6 +29,14 @@ on:
         description: 'VPNGate 节点偏移 (换出口节点用)'
         type: string
         default: '0'
+      include_claimed:
+        description: 'auto 时连已领链接也走 (hash 样本测试)'
+        type: boolean
+        default: false
+      claim:
+        description: 'auto 走通后是否 API 领取 (样本测试设 false)'
+        type: boolean
+        default: true
 
 jobs:
   test:
@@ -119,6 +127,8 @@ jobs:
           CAPSOLVER_KEY: ${{ secrets.CAPSOLVER_KEY }}
           CHROME_PATH: /usr/bin/google-chrome
           EGRESS: ${{ inputs.egress || 'vpngate' }}
+          INCLUDE_CLAIMED: ${{ inputs.include_claimed && '1' || '0' }}
+          CLAIM: ${{ inputs.claim == false && '0' || '1' }}
         run: |
           google-chrome --version || true
           node auto.mjs
