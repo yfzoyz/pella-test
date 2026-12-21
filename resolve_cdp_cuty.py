@@ -152,6 +152,21 @@ def token_len_cdp(sb):
     except Exception:
         return 0
 
+def close_popups_cdp(sb):
+    try:
+        drv = getattr(sb, "driver", None)
+        if drv is None: return
+        handles = drv.window_handles
+        if len(handles) > 1:
+            print(f"cdp-cuty popups {len(handles)} closing extras", flush=True)
+            for h in handles[1:]:
+                try:
+                    drv.switch_to.window(h); drv.close()
+                except Exception: pass
+            drv.switch_to.window(handles[0])
+    except Exception as e:
+        print("cdp-cuty popup cleanup error", str(e)[:100], flush=True)
+
 def diag_cdp(sb, tag):
     try:
         info = js(sb, """(() => { const d=document.querySelector(".cf-turnstile,[data-sitekey]");
@@ -196,7 +211,7 @@ try:
         if visible_cdp(sb, 'button#submit-button[data-ref="first"]'):
             print(f"cdp-cuty first click {i}", flush=True)
             click_sel(sb, 'button#submit-button[data-ref="first"]')
-            sb.sleep(3)
+            sb.sleep(3); close_popups_cdp(sb)
             if not visible_cdp(sb, 'button#submit-button[data-ref="first"]'): break
         else:
             break
@@ -225,12 +240,13 @@ try:
         if token_len_cdp(sb) > 200:
             print(f"cdp-cuty token ready len={token_len_cdp(sb)}", flush=True)
             break
+        close_popups_cdp(sb)
         for name in ("solve_captcha", "gui_click_captcha"):
             fn = getattr(sb, name, None)
             if fn:
                 try: fn(); print(f"cdp-cuty {name} done", flush=True)
                 except Exception as e: print(f"cdp-cuty {name} error", str(e)[:140], flush=True)
-        sb.sleep(8)
+        sb.sleep(8); close_popups_cdp(sb)
     # 3) I am not a robot submit
     captcha_btn = 'button#submit-button[data-ref="captcha"]'
     for i in range(8):
@@ -238,7 +254,7 @@ try:
         if visible_cdp(sb, captcha_btn):
             print(f"cdp-cuty captcha submit {i} tokenLen={token_len_cdp(sb)}", flush=True)
             click_sel(sb, captcha_btn)
-            sb.sleep(3)
+            sb.sleep(3); close_popups_cdp(sb)
             if not visible_cdp(sb, captcha_btn): break
         else:
             break
@@ -253,7 +269,7 @@ try:
         for i in range(8):
             if visible_cdp(sb, "button#submit-button"):
                 click_sel(sb, "button#submit-button")
-                sb.sleep(3)
+                sb.sleep(3); close_popups_cdp(sb)
                 if not visible_cdp(sb, "button#submit-button"): break
             else:
                 break
