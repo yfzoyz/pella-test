@@ -128,8 +128,9 @@ def cur_url(sb):
 
 def visible_cdp(sb, selector):
     try:
-        return bool(js(sb, "const e=document.querySelector(%r);"
-                           "return !!e && e.offsetParent!==null && e.getBoundingClientRect().height>0" % selector))
+        return bool(js(sb, "const e=document.querySelector(%r); if(!e) return false;"
+                           "const r=e.getBoundingClientRect(),s=getComputedStyle(e);"
+                           "return r.height>0 && s.display!=='none' && s.visibility!=='hidden'" % selector))
     except Exception:
         return False
 
