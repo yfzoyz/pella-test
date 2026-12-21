@@ -116,6 +116,10 @@ def diag(sb, tag):
           return {inputs, frames, btnRef: btn?btn.getAttribute("data-ref"):null,
                   btnDisabled: btn?btn.hasAttribute("disabled"):null,
                   turnstile: !!document.querySelector(".cf-turnstile,[data-sitekey]"),
+                  tsDiv: (()=>{const d=document.querySelector(".cf-turnstile,[data-sitekey]");return d?{htmlLen:d.innerHTML.length,rect:[d.getBoundingClientRect().x,d.getBoundingClientRect().y,d.getBoundingClientRect().width,d.getBoundingClientRect().height]}:null})(),
+                  tsGlobal: typeof window.turnstile,
+                  scripts: [...document.querySelectorAll("script[src]")].map(s=>{try{return new URL(s.src).host}catch(e){return "?"}}),
+                  webdriver: navigator.webdriver, ua: navigator.userAgent.slice(0,80),
                   title: document.title.slice(0,60)};
         ''')
         print(f"sbase-cuty diag {tag} {info}", flush=True)
@@ -207,6 +211,13 @@ try:
                 pass
             print(f"sbase-cuty captcha round {i} btn={btn_found} disabled={disabled!r} tokenLen={token_len(sb)}", flush=True)
             diag(sb, f"captcha{i}")
+            if i in (0, 3):
+                try:
+                    import os as _os; _os.makedirs("screenshots", exist_ok=True)
+                    sb.save_screenshot(f"screenshots/cuty_captcha{i}.png")
+                    print(f"sbase-cuty screenshot captcha{i}", flush=True)
+                except Exception as e:
+                    print("sbase-cuty screenshot error", str(e)[:100], flush=True)
             if token_len(sb) > 200:
                 print(f"sbase-cuty token ready len={token_len(sb)}", flush=True)
                 break
