@@ -237,6 +237,19 @@ try:
                       return out;
                     ''')
                     print("sbase-cuty manual render", r, flush=True)
+                    try:
+                        ex = sb.driver.execute_script('''
+                          const d=document.querySelector(".cf-turnstile,[data-sitekey]");
+                          const out={};
+                          try{ window.turnstile.execute(d); out.execute="div ok"; }
+                          catch(e){ out.executeErr=String(e).slice(0,120);
+                            try{ window.turnstile.execute(); out.execute2="noarg ok"; }
+                            catch(e2){ out.execute2Err=String(e2).slice(0,120); } }
+                          return out;
+                        ''')
+                        print("sbase-cuty turnstile execute", ex, flush=True)
+                    except Exception as e:
+                        print("sbase-cuty execute error", str(e)[:140], flush=True)
                     sb.sleep(5)
                     err = sb.driver.execute_script("return window.__tsErr||null")
                     print("sbase-cuty tsErr", err, "tokenLen", token_len(sb), flush=True)
