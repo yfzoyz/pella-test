@@ -17,8 +17,8 @@ if (host.endsWith('srnky.com')) {
   process.exit(await run(python, ['resolve_sbase.py']));
 }
 if (host.endsWith('cuty.io') || host.endsWith('cuttty.com')) {
-  console.log('resolver: cuty -> Puppeteer');
-  process.exit(await run(process.execPath, ['resolve_puppeteer.mjs']));
+  console.log('resolver: cuty -> SeleniumBase UC (pella-sb flow)');
+  process.exit(await run(python, ['resolve_sbase_cuty.py']));
 }
 
 console.log(`resolver: unknown host=${host || '?'} -> SeleniumBase then Puppeteer`);
