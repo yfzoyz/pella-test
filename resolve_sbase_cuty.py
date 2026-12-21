@@ -118,6 +118,8 @@ def diag(sb, tag):
                   turnstile: !!document.querySelector(".cf-turnstile,[data-sitekey]"),
                   tsDiv: (()=>{const d=document.querySelector(".cf-turnstile,[data-sitekey]");return d?{htmlLen:d.innerHTML.length,rect:[d.getBoundingClientRect().x,d.getBoundingClientRect().y,d.getBoundingClientRect().width,d.getBoundingClientRect().height]}:null})(),
                   tsGlobal: typeof window.turnstile,
+                  tsText: (()=>{const d=document.querySelector(".cf-turnstile,[data-sitekey]");return d?d.innerText.slice(0,120):null})(),
+                  tsShadow: (()=>{const d=document.querySelector(".cf-turnstile,[data-sitekey]");const c=d&&d.firstElementChild;return c?!!c.shadowRoot:null})(),
                   scripts: [...document.querySelectorAll("script[src]")].map(s=>{try{return new URL(s.src).host}catch(e){return "?"}}),
                   webdriver: navigator.webdriver, ua: navigator.userAgent.slice(0,80),
                   title: document.title.slice(0,60)};
