@@ -37,6 +37,10 @@ on:
         description: 'auto 走通后是否 API 领取 (样本测试设 false)'
         type: boolean
         default: true
+      attempts:
+        description: 'auto 每条链接尝试次数'
+        type: string
+        default: '3'
 
 jobs:
   test:
@@ -129,6 +133,7 @@ jobs:
           EGRESS: ${{ inputs.egress || 'vpngate' }}
           INCLUDE_CLAIMED: ${{ inputs.include_claimed && '1' || '0' }}
           CLAIM: ${{ inputs.claim == false && '0' || '1' }}
+          ATTEMPTS: ${{ inputs.attempts || '3' }}
         run: |
           google-chrome --version || true
           node auto.mjs
