@@ -206,9 +206,14 @@ try:
         sb.sleep(1)
         btn = visible_cdp(sb, "#submit-button")
         print(f"cdp-cuty captcha round {i} btn={btn} tokenLen={token_len_cdp(sb)}", flush=True)
-        if i >= 2 and not btn:
-            print("cdp-cuty blank page abort attempt", flush=True)
-            raise SystemExit(2)
+        if i >= 4 and not btn:
+            title = ""
+            try: title = js(sb, "return document.title") or ""
+            except Exception: pass
+            if not title:
+                print("cdp-cuty blank page abort attempt", flush=True)
+                raise SystemExit(2)
+            print(f"cdp-cuty waiting challenge title={title[:40]}", flush=True)
         diag_cdp(sb, f"captcha{i}")
         if i in (0, 3):
             try:
