@@ -176,7 +176,7 @@ try:
     args = ("--disable-blink-features=AutomationControlled,"
             "--no-sandbox,--disable-dev-shm-usage,--disable-gpu,--window-size=1920,1080,"
             "--disable-web-security,--allow-running-insecure-content")
-    with SB(uc=True, xvfb=True, headed=True, incognito=True, headless=False,
+    with SB(uc=True, test=True, locale="en", xvfb=True, headed=True,
             proxy=PROXY, chromium_arg=args) as sb:
         try:
             sb.driver.set_window_rect(0, 0, 1920, 1080)
@@ -213,6 +213,9 @@ try:
             except Exception:
                 pass
             print(f"sbase-cuty captcha round {i} btn={btn_found} disabled={disabled!r} tokenLen={token_len(sb)}", flush=True)
+            if i >= 2 and not btn_found:
+                print("sbase-cuty blank page abort attempt", flush=True)
+                raise SystemExit(2)
             diag(sb, f"captcha{i}")
             if i == 0:
                 try:
