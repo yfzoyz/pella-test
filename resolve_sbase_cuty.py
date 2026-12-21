@@ -157,6 +157,11 @@ try:
             "--no-sandbox,--disable-dev-shm-usage,--disable-gpu,--window-size=1920,1080")
     with SB(uc=True, xvfb=True, headed=True, incognito=True, headless=False,
             proxy=PROXY, chromium_arg=args) as sb:
+        try:
+            sb.driver.set_window_rect(0, 0, 1920, 1080)
+            print("sbase-cuty window 1920x1080", flush=True)
+        except Exception as e:
+            print("sbase-cuty window rect error", str(e)[:100], flush=True)
         sb.uc_open_with_reconnect(LINK, 10)
         sb.sleep(5)
         print("sbase-cuty opened host=", host_of(sb.get_current_url() or ""), flush=True)
@@ -173,20 +178,32 @@ try:
                     break
             else:
                 break
-        # 2) captcha: GUI click + long wait, retry while token empty
-        for i in range(4):
+        # 2) captcha: reference handle_cloudflare_challenge loop:
+        # success judged by #submit-button losing disabled, up to 10 rounds
+        for i in range(10):
             if "/renew/" in (sb.get_current_url() or ""):
                 break
-            print(f"sbase-cuty captcha round {i} tokenLen={token_len(sb)}", flush=True)
+            sb.sleep(1); close_popups(sb)
+            disabled = None; btn_found = False
+            try:
+                btn = sb.find_element("#submit-button")
+                btn_found = True
+                disabled = btn.get_attribute("disabled")
+            except Exception:
+                pass
+            print(f"sbase-cuty captcha round {i} btn={btn_found} disabled={disabled!r} tokenLen={token_len(sb)}", flush=True)
+            if btn_found and disabled is None:
+                print("sbase-cuty captcha passed (submit enabled)", flush=True)
+                break
+            if token_len(sb) > 200:
+                print(f"sbase-cuty token ready len={token_len(sb)}", flush=True)
+                break
             try:
                 sb.uc_gui_click_captcha()
                 print("sbase-cuty uc_gui_click_captcha done", flush=True)
             except Exception as e:
                 print("sbase-cuty captcha click error", str(e)[:140], flush=True)
             sb.sleep(10); close_popups(sb)
-            if token_len(sb) > 200:
-                print(f"sbase-cuty token ready len={token_len(sb)}", flush=True)
-                break
         # 3) I am not a robot submit
         captcha_btn = 'button#submit-button[data-ref="captcha"]'
         for i in range(8):
@@ -204,7 +221,7 @@ try:
         print("sbase-cuty wait 18s timer", flush=True)
         sb.sleep(18)
         # 4) final Go with ad-redirect retry
-        for retry in range(5):
+        for retry in range(3):
             url = sb.get_current_url() or ""
             if "pella.app" in url and "/renew/" in url:
                 destination = url; break
@@ -217,7 +234,7 @@ try:
                         break
                 else:
                     break
-            sb.sleep(15); close_popups(sb)
+            sb.sleep(10); close_popups(sb)
             url = sb.get_current_url() or ""
             if "pella.app" in url and "/renew/" in url:
                 destination = url; break
