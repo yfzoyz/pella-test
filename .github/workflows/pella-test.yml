@@ -6,7 +6,7 @@ on:
       mode:
         description: 'probe=查原始JSON泄漏 / resolve=走广告链提取renewId / both'
         type: choice
-        options: [auto, probe, probe_one, resolve, claim, bypass, both, hidden, hash]
+        options: [auto, probe, probe_one, resolve, claim, bypass, both, hidden, hash, routes]
         default: probe
       short_link:
         description: '广告短链 (resolve 模式必填, 如 https://srnky.com/xxxx)'
@@ -134,6 +134,12 @@ jobs:
           RENEWID_CUTY: ${{ secrets.RENEWID_CUTY }}
           RENEWID_SRNKY: ${{ secrets.RENEWID_SRNKY }}
         run: node hashcheck.mjs
+
+      - name: routes 隐藏路由探针
+        if: inputs.mode == 'routes'
+        env:
+          PELLA_ACCOUNT: ${{ secrets.PELLA_ACCOUNT }}
+        run: node probe_routes.mjs
 
       - name: auto 定时自动领取
         if: inputs.mode == 'auto' || github.event_name == 'schedule'
