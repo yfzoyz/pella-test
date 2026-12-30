@@ -93,9 +93,10 @@ for (const acc of accounts) {
   const sid = sr.json?.servers?.[0]?.id || '';
   const cr = await raw(token, 'POST', '/user/keys', { name:'probe-temp', permissions:['view'], server_ids:[sid], expires_in_days:1 });
   const keyObj = cr.json?.key || cr.json || {};
-  const apiKey = keyObj.key || keyObj.token || keyObj.secret || cr.json?.api_key || '';
+  const deep = (o) => { if (!o || typeof o !== 'object') return ''; for (const [k,v] of Object.entries(o)) { if (typeof v === 'string' && v.length >= 24 && !/probe|view/.test(v) && k !== 'id' && k !== 'hint') return v; const r = deep(v); if (r) return r; } return ''; };
+  const apiKey = keyObj.key || keyObj.token || keyObj.secret || cr.json?.api_key || deep(cr.json);
   const keyId = keyObj.id || cr.json?.id || '';
-  console.log(`APIKEY create -> ${cr.status} keyLen=${String(apiKey).length} keyIdLen=${String(keyId).length} fields=[${Object.keys(keyObj).join(',')}]`);
+  console.log(`APIKEY create -> ${cr.status} keyLen=${String(apiKey).length} keyIdLen=${String(keyId).length} fields=[${Object.keys(keyObj).join(',')}] top=[${Object.keys(cr.json||{}).join(',')}]`);
   if (apiKey) {
     for (const p of ['/v1/servers', `/v1/servers/${sid}`]) {
       const r = await fetch(`${API}${p}`, { headers:{Authorization:`Bearer ${apiKey}`,'User-Agent':'Mozilla/5.0'} });
