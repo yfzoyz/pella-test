@@ -1,0 +1,244 @@
+// Hostrix 自动续期执行器 (GitHub Actions 侧)
+// CF Worker 只负责定时触发 workflow; 真正走 cuty 广告链必须用真浏览器 +
+// VPNGate 住宅出口过 Turnstile, Worker 内没有浏览器, 做不了这一步。
+//
+// 流程: 直连登录 Hostrix -> 找服务器 -> 读剩余时间/冷却 -> 有 24h 链接才
+//       连 VPNGate -> hostrix.mjs 走链拦截 /renew/claim?t=... -> 断 VPN
+//       直连登录领取并核验 Next redemption 冷却出现。
+// 公开仓库: 账号/短链/服务器 ID 全部 add-mask, 日志只打状态和剩余时间。
+import { spawn, execSync } from 'node:child_process';
+
+const puppeteer = (await import('puppeteer-core')).default;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const REWARD_HOURS = String(process.env.HOSTRIX_REWARD_HOURS || '24');
+const MAX_ATTEMPTS = 3;
+
+function mask(v) { if (v) console.log(`::add-mask::${v}`); }
+function sh(cmd, timeout = 20000) {
+  try { execSync(cmd, { timeout, stdio: 'pipe' }); return true; }
+  catch { return false; }
+}
+function runChild(cmd, args, env, timeoutMs) {
+  return new Promise(resolve => {
+    const child = spawn(cmd, args, { env, stdio: 'inherit' });
+    const timer = setTimeout(() => {
+      console.log(`hostrix-auto: child timeout ${timeoutMs}ms, kill`);
+      child.kill('SIGKILL');
+    }, timeoutMs);
+    child.on('error', () => { clearTimeout(timer); resolve(1); });
+    child.on('close', code => { clearTimeout(timer); resolve(code ?? 1); });
+  });
+}
+function parseAccounts() {
+  return (process.env.HOSTRIX_ACCOUNT || '')
+    .split('\n').map(s => s.trim()).filter(Boolean)
+    .map(line => {
+      const [email, password] = line.split('-----').map(x => (x || '').trim());
+      return { line, email, password };
+    })
+    .filter(a => a.email && a.password);
+}
+
+async function launchBrowser() {
+  return puppeteer.launch({
+    executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome',
+    headless: process.env.HEADED === '1' ? false : 'new',
+    args: ['--no-sandbox', '--disable-dev-shm-usage',
+      '--disable-blink-features=AutomationControlled', '--lang=en-US',
+      '--dns-over-https-mode=off'],
+  });
+}
+
+async function login(page, account) {
+  await page.goto('https://hostrix.website/login?next=/dashboard',
+    { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await sleep(3000);
+  const filled = await page.evaluate((em, pw) => {
+    const set = (el, v) => {
+      if (!el) return false;
+      el.focus(); el.value = v;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    };
+    const emailEl = document.querySelector(
+      'input[type=email], input[name=email], input[name=username], input[autocomplete=username]');
+    const pwEl = document.querySelector('input[type=password]');
+    return { email: set(emailEl, em), password: set(pwEl, pw) };
+  }, account.email, account.password);
+  if (!filled.email || !filled.password) throw new Error('login form fields not found');
+  const submitted = await page.evaluate(() => {
+    const btn = [...document.querySelectorAll('button, input[type=submit]')]
+      .find(e => /log ?in|sign ?in|continue/i.test(e.innerText || e.value || ''));
+    if (btn) { btn.click(); return true; }
+    const form = document.querySelector('form');
+    if (form) { form.submit(); return true; }
+    return false;
+  });
+  if (!submitted) throw new Error('login submit button not found');
+  await page.waitForFunction(
+    () => location.pathname.includes('/dashboard') || location.pathname.includes('/servers/'),
+    { timeout: 30000 }).catch(() => {});
+  await sleep(3000);
+  if (/\/login/.test(page.url())) throw new Error('login failed (still on login page)');
+}
+
+async function readServerState(page, serverUrl) {
+  await page.goto(serverUrl, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await sleep(4000);
+  return page.evaluate((reward) => {
+    const text = document.body ? document.body.innerText.replace(/\s+/g, ' ') : '';
+    const anchors = [...document.querySelectorAll('a')]
+      .map(a => ({ t: (a.innerText || '').trim().replace(/\s+/g, ' '), href: a.href || '' }));
+    const wanted = new RegExp(`add\\s+${reward}\\s+hours`, 'i');
+    const link = anchors.find(a => wanted.test(a.t) && /^https?:\/\//.test(a.href));
+    const expiring = text.match(/expiring in ([^.]+)/i)?.[1]?.trim() || null;
+    const left = text.match(/(\d+h left)/i)?.[1] || null;
+    const cooldown = text.match(/next redemption:\s*\(([^)]+)\)/i)?.[1]?.trim() || null;
+    return {
+      text: text.slice(0, 600),
+      rewardLink: link ? link.href : null,
+      expiring,
+      left,
+      cooldown,
+      paused: /free server is paused/i.test(text),
+    };
+  }, REWARD_HOURS);
+}
+
+// 直连收集任务。onlyLine/onlyServerUrl 用于重试时只刷新同一台服务器的新链接
+// (cuty href 每次渲染都轮换, 不能拿旧链接反复重试)。
+async function collectTasks(onlyLine = null, onlyServerUrl = null) {
+  sh('sudo pkill -x openvpn || true', 15000);
+  await sleep(2000);
+  const accounts = parseAccounts().filter(a => !onlyLine || a.line === onlyLine);
+  if (!accounts.length) throw new Error('HOSTRIX_ACCOUNT 未设置或格式不对 (email-----password)');
+  const browser = await launchBrowser();
+  const tasks = [];
+  try {
+    for (const [idx, account] of accounts.entries()) {
+      mask(account.email); mask(account.password);
+      const context = browser.createBrowserContext
+        ? await browser.createBrowserContext() : null;
+      const page = context ? await context.newPage() : await browser.newPage();
+      await page.setViewport({ width: 1280, height: 800 });
+      page.on('dialog', d => d.dismiss().catch(() => {}));
+      try {
+        await login(page, account);
+        let serverUrls;
+        if (onlyServerUrl) {
+          serverUrls = [onlyServerUrl];
+        } else {
+          await page.goto('https://hostrix.website/dashboard',
+            { waitUntil: 'domcontentloaded', timeout: 60000 });
+          await sleep(4000);
+          serverUrls = await page.evaluate(() => {
+            const urls = new Set();
+            for (const a of document.querySelectorAll('a[href*="/servers/"]')) {
+              try {
+                const u = new URL(a.href);
+                const m = u.pathname.match(/^\/servers\/([A-Za-z0-9_-]{8,})\/?$/);
+                if (m && !/^(new|create)$/i.test(m[1])) urls.add(`${u.origin}/servers/${m[1]}`);
+              } catch {}
+            }
+            return [...urls];
+          });
+          if (!serverUrls.length && process.env.HOSTRIX_SERVER_ID) {
+            serverUrls = [`https://hostrix.website/servers/${process.env.HOSTRIX_SERVER_ID}`];
+          }
+        }
+        console.log(`hostrix-auto: account #${idx + 1} servers=${serverUrls.length}`);
+        for (const serverUrl of serverUrls) {
+          const serverId = serverUrl.split('/').pop();
+          mask(serverId);
+          const state = await readServerState(page, serverUrl);
+          if (state.rewardLink) mask(state.rewardLink);
+          console.log(
+            `hostrix-auto: server=${serverId.slice(0, 2)}…${serverId.slice(-2)} ` +
+            `paused=${state.paused} left=${state.left || '-'} ` +
+            `expiring=${state.expiring || '-'} cooldown=${state.cooldown || '-'} ` +
+            `${REWARD_HOURS}h_link=${state.rewardLink ? 'yes' : 'no'}`);
+          if (state.rewardLink) {
+            tasks.push({ account, serverUrl, link: state.rewardLink });
+          }
+        }
+      } catch (e) {
+        console.log(`hostrix-auto: account #${idx + 1} collect FAIL: ${String(e.message || e).slice(0, 160)}`);
+        if (onlyLine) throw e;
+      } finally {
+        await page.close().catch(() => {});
+        if (context) await context.close().catch(() => {});
+      }
+    }
+  } finally {
+    await browser.close().catch(() => {});
+  }
+  return tasks;
+}
+
+function ensureVpnDeps() {
+  if (!sh('command -v openvpn', 10000)) {
+    console.log('hostrix-auto: installing openvpn');
+    execSync('sudo apt-get update -qq && sudo apt-get install -y -qq openvpn',
+      { timeout: 300000, stdio: 'inherit' });
+  }
+  if (!sh('python3 -c "import yaml"', 10000)) {
+    execSync('pip install -q pyyaml', { timeout: 180000, stdio: 'inherit' });
+  }
+}
+
+const tasks = await collectTasks();
+console.log(`hostrix-auto: claimable ${REWARD_HOURS}h links = ${tasks.length}`);
+if (!tasks.length) {
+  console.log('hostrix-auto: nothing to claim (cooldown or no link), done');
+  process.exit(0);
+}
+if (!process.env.VPNGATE_SUB_URL) {
+  console.error('hostrix-auto: VPNGATE_SUB_URL 未设置, 无法走住宅出口');
+  process.exit(1);
+}
+ensureVpnDeps();
+
+let claimed = 0;
+for (const task of tasks) {
+  let done = false;
+  let link = task.link;
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS && !done; attempt++) {
+    if (attempt > 1) {
+      // 上一轮失败后链接可能已消耗/轮换, 直连重新取一条新鲜的
+      try {
+        const fresh = await collectTasks(task.account.line, task.serverUrl);
+        if (!fresh.length) {
+          console.log('hostrix-auto: no fresh link on retry (maybe already claimed), stop');
+          done = true; claimed++;
+          break;
+        }
+        link = fresh[0].link;
+      } catch (e) {
+        console.log(`hostrix-auto: refresh link FAIL: ${String(e.message || e).slice(0, 120)}`);
+        continue;
+      }
+    }
+    mask(link);
+    console.log(`hostrix-auto: attempt ${attempt}/${MAX_ATTEMPTS} setup vpngate`);
+    const vpnCode = await runChild('python3', ['setup_vpngate.py'], {
+      ...process.env,
+      VPNGATE_OFFSET: String((Number(process.env.VPNGATE_OFFSET || 0) + attempt - 1) || 0),
+    }, 300000);
+    if (vpnCode !== 0) { console.log(`hostrix-auto: setup_vpngate exit=${vpnCode}`); continue; }
+    const code = await runChild('xvfb-run',
+      ['-a', '-s', '-screen 0 1280x800x24', 'node', 'hostrix.mjs'], {
+        ...process.env,
+        SHORT_LINK: link,
+        HOSTRIX_ACCOUNT: task.account.line,
+        CLAIM: '1',
+        CHROME_PATH: process.env.CHROME_PATH || '/usr/bin/google-chrome',
+        HEADED: '1',
+      }, 420000);
+    console.log(`hostrix-auto: hostrix.mjs exit=${code}`);
+    if (code === 0) { done = true; claimed++; }
+  }
+  if (!done) console.log('hostrix-auto: FAILED after retries');
+}
+console.log(`hostrix-auto: summary claimed ${claimed}/${tasks.length}`);
+process.exit(claimed === tasks.length ? 0 : 2);
