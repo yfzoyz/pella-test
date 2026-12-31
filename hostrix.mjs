@@ -153,6 +153,58 @@ while (!destination && Date.now() < deadline && stuckSteps < 20) {
   }
 }
 await page.screenshot({ path: 'hostrix-final.png' }).catch(() => {});
+
+if (destination && process.env.CLAIM === '1' && process.env.HOSTRIX_ACCOUNT) {
+  // 领取: 断 VPN 用 runner 直连, 浏览器登录 Hostrix 后打开 destination 落地记账
+  try {
+    const { execSync } = await import('node:child_process');
+    execSync('sudo pkill openvpn || true', { timeout: 15000 });
+    console.log('claim: openvpn disconnected, direct egress');
+  } catch (e) { console.log('claim: pkill openvpn failed', String(e).slice(0, 80)); }
+  await sleep(4000);
+  await page.setRequestInterception(false).catch(() => {});
+  const [email, password] = process.env.HOSTRIX_ACCOUNT.split('\n')[0].split('-----').map(x => x.trim());
+  console.log(`::add-mask::${password}`);
+  try {
+    await page.goto('https://hostrix.website/login?next=/dashboard', { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await sleep(3000);
+    const filled = await page.evaluate((em, pw) => {
+      const set = (el, v) => {
+        if (!el) return false;
+        el.focus(); el.value = v;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+      };
+      const emailEl = document.querySelector('input[type=email], input[name=email], input[name=username], input[autocomplete=username]');
+      const pwEl = document.querySelector('input[type=password]');
+      return { email: set(emailEl, em), password: set(pwEl, pw),
+               inputs: [...document.querySelectorAll('input')].map(i => `${i.type}/${i.name || i.id}`) };
+    }, email, password);
+    console.log('claim login form filled:', JSON.stringify(filled));
+    const submitted = await page.evaluate(() => {
+      const btn = [...document.querySelectorAll('button, input[type=submit]')]
+        .find(e => /log ?in|sign ?in|continue/i.test(e.innerText || e.value || ''));
+      if (btn) { btn.click(); return (btn.innerText || btn.value || '').trim().slice(0, 40); }
+      const form = document.querySelector('form');
+      if (form) { form.submit(); return 'form.submit'; }
+      return null;
+    });
+    console.log('claim login submitted:', submitted);
+    await sleep(8000);
+    console.log('claim after login url:', maskUrl(page.url()));
+    console.log('claim after login text:', (await page.evaluate(() => document.body.innerText.replace(/\s+/g, ' ').slice(0, 300)).catch(() => '')));
+    await page.goto(destination, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(e => console.log('claim goto destination:', e.message.slice(0, 120)));
+    await sleep(6000);
+    console.log('claim destination landed url:', maskUrl(page.url()));
+    console.log('claim destination text:', (await page.evaluate(() => document.body.innerText.replace(/\s+/g, ' ').slice(0, 400)).catch(() => '')));
+    await page.goto('https://hostrix.website/dashboard', { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => {});
+    await sleep(4000);
+    console.log('claim dashboard text:', (await page.evaluate(() => document.body.innerText.replace(/\s+/g, ' ').slice(0, 500)).catch(() => '')));
+  } catch (e) {
+    console.log('claim error:', String(e).slice(0, 200));
+  }
+}
 await browser.close();
 
 if (destination) {
