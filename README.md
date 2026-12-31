@@ -10,8 +10,17 @@ Pella 广告链自动领取 (GitHub Actions)。renewId 后端生成、只能走�
   拿到 destination 后断 VPN 直连 POST /server/renew 领取 -> 汇总 claimed x/y
 - 已领的自动跳过; 没有未领链接直接结束。
 
+## Hostrix 自动续期 (CF Worker 定时 + Actions 走链)
+- CF Worker 在 `hostrix_worker/` (参考 PellaFree Worker: 面板/`/run`/`/servers`/`scheduled`/TG)。
+  每小时登录 Hostrix 查剩余时间/24h 冷却, 可领才触发本 workflow 的 `mode=hostrix-auto`。
+- hostrix-auto: 直连登录取新鲜 24h cuty 链接 (href 每次渲染轮换) -> VPNGate 住宅出口
+  headed Chrome 走链 -> 拦截 `/servers/{id}/renew/claim?t=...` (t 长 204) ->
+  断 VPN 直连登录领取 -> 核验 `Next redemption` 冷却出现才算成功; 失败重试 3 次换节点+新链接。
+- 冷却中直接结束不走链。只领 24h, 不动 32h。部署见 `hostrix_worker/README.md`。
+
 ## Secrets (Settings -> Secrets and variables -> Actions)
 - `PELLA_ACCOUNT`: `email-----password` (多账号多行, 同 worker 的 ACCOUNT 格式)
+- `HOSTRIX_ACCOUNT`: `email-----password` (多账号多行)
 - `VPNGATE_SUB_URL`: VPNGate Mihomo 订阅地址 (openvpn/tcp 家宽节点)
 - `NODE_LINK` (可选): sing-box 节点链接, egress=node 时用
 - `CAPSOLVER_KEY` (可选): 不设则不用第三方代解
