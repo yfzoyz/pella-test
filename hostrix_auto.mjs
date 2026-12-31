@@ -2,15 +2,16 @@
 // workflow schedule 每小时触发; 走 cuty 广告链必须用真浏览器 +
 // VPNGate 住宅出口过 Turnstile。
 //
-// 流程: 直连登录 Hostrix -> 找服务器 -> 读剩余时间/冷却 -> 有 24h 链接才
-//       连 VPNGate -> hostrix.mjs 走链拦截 /renew/claim?t=... -> 断 VPN
-//       直连登录领取并核验 Next redemption 冷却出现。
+// 流程: 直连登录 Hostrix -> 找服务器 -> 读剩余时间/冷却 -> 24h 与 32h
+//       两条链接哪条可领就领哪条 (都可领则依次领) -> 连 VPNGate ->
+//       hostrix.mjs 走链拦截 /renew/claim?t=... -> 断 VPN 直连登录领取并核验。
 // 公开仓库: 账号/短链/服务器 ID 全部 add-mask, 日志只打状态和剩余时间。
 import { spawn, execSync } from 'node:child_process';
 
 const puppeteer = (await import('puppeteer-core')).default;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const REWARD_HOURS = String(process.env.HOSTRIX_REWARD_HOURS || '24');
+const REWARD_HOURS = String(process.env.HOSTRIX_REWARD_HOURS || '24,32')
+  .split(',').map(s => s.trim()).filter(s => /^\d+$/.test(s));
 const MAX_ATTEMPTS = 3;
 
 function mask(v) { if (v) console.log(`::add-mask::${v}`); }
@@ -86,21 +87,26 @@ async function login(page, account) {
 async function readServerState(page, serverUrl) {
   await page.goto(serverUrl, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await sleep(4000);
-  return page.evaluate((reward) => {
+  return page.evaluate((rewards) => {
     const text = document.body ? document.body.innerText.replace(/\s+/g, ' ') : '';
     const anchors = [...document.querySelectorAll('a')]
       .map(a => ({ t: (a.innerText || '').trim().replace(/\s+/g, ' '), href: a.href || '' }));
-    const wanted = new RegExp(`add\\s+${reward}\\s+hours`, 'i');
-    const link = anchors.find(a => wanted.test(a.t) && /^https?:\/\//.test(a.href));
+    const rewardLinks = {};
+    for (const reward of rewards) {
+      const wanted = new RegExp(`add\\s+${reward}\\s+hours`, 'i');
+      const link = anchors.find(a => wanted.test(a.t) && /^https?:\/\//.test(a.href));
+      rewardLinks[reward] = link ? link.href : null;
+    }
     const expiring = text.match(/expiring in ([^.]+)/i)?.[1]?.trim() || null;
     const left = text.match(/(\d+h left)/i)?.[1] || null;
-    const cooldown = text.match(/next redemption:\s*\(([^)]+)\)/i)?.[1]?.trim() || null;
+    const cooldowns = [...text.matchAll(/next redemption:\s*\(([^)]+)\)/gi)]
+      .map(m => m[1].trim());
     return {
       text: text.slice(0, 600),
-      rewardLink: link ? link.href : null,
+      rewardLinks,
       expiring,
       left,
-      cooldown,
+      cooldowns,
       paused: /free server is paused/i.test(text),
     };
   }, REWARD_HOURS);
@@ -108,7 +114,7 @@ async function readServerState(page, serverUrl) {
 
 // 直连收集任务。onlyLine/onlyServerUrl 用于重试时只刷新同一台服务器的新链接
 // (cuty href 每次渲染都轮换, 不能拿旧链接反复重试)。
-async function collectTasks(onlyLine = null, onlyServerUrl = null) {
+async function collectTasks(onlyLine = null, onlyServerUrl = null, onlyReward = null) {
   sh('sudo pkill -x openvpn || true', 15000);
   await sleep(2000);
   const accounts = parseAccounts().filter(a => !onlyLine || a.line === onlyLine);
@@ -152,14 +158,16 @@ async function collectTasks(onlyLine = null, onlyServerUrl = null) {
           const serverId = serverUrl.split('/').pop();
           mask(serverId);
           const state = await readServerState(page, serverUrl);
-          if (state.rewardLink) mask(state.rewardLink);
+          for (const link of Object.values(state.rewardLinks)) if (link) mask(link);
           console.log(
             `hostrix-auto: server=${serverId.slice(0, 2)}…${serverId.slice(-2)} ` +
             `paused=${state.paused} left=${state.left || '-'} ` +
-            `expiring=${state.expiring || '-'} cooldown=${state.cooldown || '-'} ` +
-            `${REWARD_HOURS}h_link=${state.rewardLink ? 'yes' : 'no'}`);
-          if (state.rewardLink) {
-            tasks.push({ account, serverUrl, link: state.rewardLink });
+            `expiring=${state.expiring || '-'} cooldowns=${state.cooldowns.join(',') || '-'} ` +
+            REWARD_HOURS.map(r => `${r}h_link=${state.rewardLinks[r] ? 'yes' : 'no'}`).join(' '));
+          for (const reward of REWARD_HOURS) {
+            if (onlyReward && reward !== onlyReward) continue;
+            const link = state.rewardLinks[reward];
+            if (link) tasks.push({ account, serverUrl, reward, link });
           }
         }
       } catch (e) {
@@ -188,7 +196,7 @@ function ensureVpnDeps() {
 }
 
 const tasks = await collectTasks();
-console.log(`hostrix-auto: claimable ${REWARD_HOURS}h links = ${tasks.length}`);
+console.log(`hostrix-auto: claimable links (${REWARD_HOURS.map(r => r + 'h').join('+')}) = ${tasks.length}`);
 if (!tasks.length) {
   console.log('hostrix-auto: nothing to claim (cooldown or no link), done');
   process.exit(0);
@@ -207,9 +215,9 @@ for (const task of tasks) {
     if (attempt > 1) {
       // 上一轮失败后链接可能已消耗/轮换, 直连重新取一条新鲜的
       try {
-        const fresh = await collectTasks(task.account.line, task.serverUrl);
+        const fresh = await collectTasks(task.account.line, task.serverUrl, task.reward);
         if (!fresh.length) {
-          console.log('hostrix-auto: no fresh link on retry (maybe already claimed), stop');
+          console.log(`hostrix-auto: no fresh ${task.reward}h link on retry (maybe already claimed), stop`);
           done = true; claimed++;
           break;
         }
@@ -220,7 +228,7 @@ for (const task of tasks) {
       }
     }
     mask(link);
-    console.log(`hostrix-auto: attempt ${attempt}/${MAX_ATTEMPTS} setup vpngate`);
+    console.log(`hostrix-auto: claim ${task.reward}h attempt ${attempt}/${MAX_ATTEMPTS} setup vpngate`);
     const vpnCode = await runChild('python3', ['setup_vpngate.py'], {
       ...process.env,
       VPNGATE_OFFSET: String((Number(process.env.VPNGATE_OFFSET || 0) + attempt - 1) || 0),
@@ -231,6 +239,7 @@ for (const task of tasks) {
         ...process.env,
         SHORT_LINK: link,
         HOSTRIX_ACCOUNT: task.account.line,
+        EXPECT_REWARD_HOURS: task.reward,
         CLAIM: '1',
         CHROME_PATH: process.env.CHROME_PATH || '/usr/bin/google-chrome',
         HEADED: '1',
@@ -238,7 +247,7 @@ for (const task of tasks) {
     console.log(`hostrix-auto: hostrix.mjs exit=${code}`);
     if (code === 0) { done = true; claimed++; }
   }
-  if (!done) console.log('hostrix-auto: FAILED after retries');
+  if (!done) console.log(`hostrix-auto: ${task.reward}h FAILED after retries`);
 }
 console.log(`hostrix-auto: summary claimed ${claimed}/${tasks.length}`);
 process.exit(claimed === tasks.length ? 0 : 2);
