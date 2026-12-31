@@ -1,6 +1,6 @@
 // Hostrix 自动续期执行器 (GitHub Actions 侧)
-// CF Worker 只负责定时触发 workflow; 真正走 cuty 广告链必须用真浏览器 +
-// VPNGate 住宅出口过 Turnstile, Worker 内没有浏览器, 做不了这一步。
+// workflow schedule 每小时触发; 走 cuty 广告链必须用真浏览器 +
+// VPNGate 住宅出口过 Turnstile。
 //
 // 流程: 直连登录 Hostrix -> 找服务器 -> 读剩余时间/冷却 -> 有 24h 链接才
 //       连 VPNGate -> hostrix.mjs 走链拦截 /renew/claim?t=... -> 断 VPN
