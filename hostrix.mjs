@@ -205,18 +205,27 @@ if (destination && process.env.CLAIM === '1' && process.env.HOSTRIX_ACCOUNT) {
     const serverPath = dest.pathname.split('/').slice(0, 3).join('/');
     await page.goto(`${dest.origin}${serverPath}`, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => {});
     await sleep(4000);
-    const verify = await page.evaluate(() => {
+    const expectReward = process.env.EXPECT_REWARD_HOURS || '';
+    const verify = await page.evaluate((reward) => {
       const text = document.body ? document.body.innerText.replace(/\s+/g, ' ') : '';
+      const anchors = [...document.querySelectorAll('a')]
+        .map(a => (a.innerText || '').trim().replace(/\s+/g, ' '));
       return {
         expiring: text.match(/expiring in ([^.]+)/i)?.[1]?.trim() || null,
         left: text.match(/(\d+h left)/i)?.[1] || null,
-        cooldown: text.match(/next redemption:\s*\(([^)]+)\)/i)?.[1]?.trim() || null,
+        cooldowns: [...text.matchAll(/next redemption:\s*\(([^)]+)\)/gi)].map(m => m[1].trim()),
         paused: /free server is paused/i.test(text),
+        rewardLinkPresent: reward
+          ? anchors.some(t => new RegExp(`add\\s+${reward}\\s+hours`, 'i').test(t))
+          : null,
       };
-    }).catch(() => ({}));
+    }, expectReward).catch(() => ({}));
     console.log('claim verify:', JSON.stringify(verify));
-    claimOk = !!verify.cooldown ||
-      (!!verify.expiring && !/^0 Hours 0 Minutes/i.test(verify.expiring));
+    const hasTime = !!verify.expiring && !/^0 Hours 0 Minutes/i.test(verify.expiring);
+    // 指定了奖励档位时以该档链接消失为准 (另一档的冷却不能冒充本档到账)
+    claimOk = expectReward
+      ? (verify.rewardLinkPresent === false && hasTime)
+      : ((verify.cooldowns || []).length > 0 || hasTime);
     console.log(claimOk ? 'CLAIM_VERIFIED' : 'CLAIM_NOT_VERIFIED');
   } catch (e) {
     console.log('claim error:', String(e).slice(0, 200));
