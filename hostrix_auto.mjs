@@ -112,9 +112,9 @@ async function readServerState(page, serverUrl) {
   }, REWARD_HOURS);
 }
 
-// 直连收集任务。onlyLine/onlyServerUrl 用于重试时只刷新同一台服务器的新链接
-// (cuty href 每次渲染都轮换, 不能拿旧链接反复重试)。
-async function collectTasks(onlyLine = null, onlyServerUrl = null, onlyReward = null) {
+// 浏览器兜底收集。onlyLine/onlyServerUrl/onlyReward 用于重试时只刷新
+// 同一台服务器同一档的新链接 (cuty href 每次渲染都轮换)。
+async function collectTasksBrowser(onlyLine = null, onlyServerUrl = null, onlyReward = null) {
   sh('sudo pkill -x openvpn || true', 15000);
   await sleep(2000);
   const accounts = parseAccounts().filter(a => !onlyLine || a.line === onlyLine);
@@ -182,6 +182,178 @@ async function collectTasks(onlyLine = null, onlyServerUrl = null, onlyReward = 
     await browser.close().catch(() => {});
   }
   return tasks;
+}
+
+// ---- HTTP 检查 (默认路径, 不启动浏览器) ----
+// 每小时定时检查只是登录读状态/取链接, 用 fetch + cookie 就够;
+// 只有真正走 cuty 链领取时才启动 Chrome。HTTP 检查失败才兜底浏览器收集。
+const HOSTRIX = 'https://hostrix.website';
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+
+function decodeHtml(s) {
+  return String(s || '')
+    .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&nbsp;/g, ' ');
+}
+function htmlToText(html) {
+  return decodeHtml(String(html || '')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' '))
+    .replace(/\s+/g, ' ').trim();
+}
+function parseAnchors(html) {
+  const out = [];
+  for (const m of String(html || '').matchAll(/<a\b[^>]*\bhref=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
+    out.push({ href: decodeHtml(m[1]), text: htmlToText(m[2]) });
+  }
+  return out;
+}
+function cookieJarFrom(headers, jar = new Map()) {
+  const raw = typeof headers.getSetCookie === 'function'
+    ? headers.getSetCookie()
+    : [headers.get('set-cookie')].filter(Boolean);
+  for (const line of raw) {
+    for (const part of String(line).split(/,(?=\s*[A-Za-z0-9_-]+=)/)) {
+      const m = part.trim().match(/^([A-Za-z0-9_-]+)=([^;]*)/);
+      if (m) jar.set(m[1], m[2]);
+    }
+  }
+  return jar;
+}
+const cookieHeader = jar => [...jar.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+
+async function httpLogin(account) {
+  const jar = new Map();
+  const loginPage = await fetch(`${HOSTRIX}/login?next=/dashboard`, {
+    headers: { 'User-Agent': UA }, redirect: 'manual',
+    signal: AbortSignal.timeout(30000),
+  });
+  cookieJarFrom(loginPage.headers, jar);
+  const html = await loginPage.text();
+  const formMatch = html.match(/<form\b[^>]*>[\s\S]*?<\/form>/gi)
+    ?.find(f => /type=["']password["']/i.test(f)) || '';
+  const action = formMatch.match(/<form\b[^>]*\baction=["']([^"']*)["']/i)?.[1] || '/login';
+  const body = new URLSearchParams();
+  for (const input of formMatch.matchAll(/<input\b[^>]*>/gi)) {
+    const tag = input[0];
+    const name = tag.match(/\bname=["']([^"']+)["']/i)?.[1];
+    const type = (tag.match(/\btype=["']([^"']+)["']/i)?.[1] || 'text').toLowerCase();
+    const value = tag.match(/\bvalue=["']([^"']*)["']/i)?.[1] || '';
+    if (!name) continue;
+    if (type === 'hidden') body.set(name, decodeHtml(value));
+    else if (type === 'password') body.set(name, account.password);
+    else if (/user|email/i.test(name)) body.set(name, account.email);
+  }
+  if (![...body.keys()].some(k => /user|email/i.test(k))) body.set('username', account.email);
+  if (!body.has('password')) body.set('password', account.password);
+  const resp = await fetch(new URL(action, `${HOSTRIX}/login`).toString(), {
+    method: 'POST',
+    headers: {
+      'User-Agent': UA,
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'Origin': HOSTRIX,
+      'Referer': `${HOSTRIX}/login?next=/dashboard`,
+      'Cookie': cookieHeader(jar),
+    },
+    body: body.toString(),
+    redirect: 'manual',
+    signal: AbortSignal.timeout(30000),
+  });
+  cookieJarFrom(resp.headers, jar);
+  const location = resp.headers.get('location') || '';
+  if (resp.status >= 300 && resp.status < 400 && /\/login/.test(location)) {
+    throw new Error('http login failed (back to login page)');
+  }
+  if (resp.status === 401 || resp.status === 403) {
+    throw new Error(`http login failed HTTP ${resp.status}`);
+  }
+  return jar;
+}
+
+async function httpGet(jar, path) {
+  const resp = await fetch(`${HOSTRIX}${path}`, {
+    headers: { 'User-Agent': UA, 'Cookie': cookieHeader(jar), 'Referer': `${HOSTRIX}/dashboard` },
+    redirect: 'manual',
+    signal: AbortSignal.timeout(30000),
+  });
+  cookieJarFrom(resp.headers, jar);
+  if (resp.status >= 300 && resp.status < 400 && /\/login/.test(resp.headers.get('location') || '')) {
+    throw new Error('http session invalid (redirect login)');
+  }
+  if (!resp.ok) throw new Error(`http GET ${path} HTTP ${resp.status}`);
+  return resp.text();
+}
+
+function parseStateHtml(html) {
+  const text = htmlToText(html);
+  const anchors = parseAnchors(html);
+  const rewardLinks = {};
+  for (const reward of REWARD_HOURS) {
+    const wanted = new RegExp(`add\\s+${reward}\\s+hours`, 'i');
+    const link = anchors.find(a => wanted.test(a.text));
+    rewardLinks[reward] = link ? new URL(link.href, HOSTRIX).toString() : null;
+  }
+  return {
+    rewardLinks,
+    expiring: text.match(/expiring in ([^.]+)/i)?.[1]?.trim() || null,
+    left: text.match(/(\d+h left)/i)?.[1] || null,
+    cooldowns: [...text.matchAll(/next redemption:\s*\(([^)]+)\)/gi)].map(m => m[1].trim()),
+    paused: /free server is paused/i.test(text),
+  };
+}
+
+async function collectTasksHttp(onlyLine, onlyServerUrl, onlyReward) {
+  const accounts = parseAccounts().filter(a => !onlyLine || a.line === onlyLine);
+  if (!accounts.length) throw new Error('HOSTRIX_ACCOUNT 未设置或格式不对 (email-----password)');
+  const tasks = [];
+  for (const [idx, account] of accounts.entries()) {
+    mask(account.email); mask(account.password);
+    const jar = await httpLogin(account);
+    let serverUrls;
+    if (onlyServerUrl) {
+      serverUrls = [onlyServerUrl];
+    } else {
+      const dashboard = await httpGet(jar, '/dashboard');
+      const ids = new Set();
+      for (const a of parseAnchors(dashboard)) {
+        const m = a.href.match(/\/servers\/([A-Za-z0-9_-]{8,})(?:[/?#]|$)/);
+        if (m && !/^(new|create)$/i.test(m[1])) ids.add(m[1]);
+      }
+      if (!ids.size && process.env.HOSTRIX_SERVER_ID) ids.add(process.env.HOSTRIX_SERVER_ID);
+      serverUrls = [...ids].map(id => `${HOSTRIX}/servers/${id}`);
+    }
+    if (!serverUrls.length) throw new Error('http check found no servers');
+    console.log(`hostrix-auto: account #${idx + 1} servers=${serverUrls.length} check=http`);
+    for (const serverUrl of serverUrls) {
+      const serverId = serverUrl.split('/').pop();
+      mask(serverId);
+      const state = parseStateHtml(await httpGet(jar, new URL(serverUrl).pathname));
+      for (const link of Object.values(state.rewardLinks)) if (link) mask(link);
+      console.log(
+        `hostrix-auto: server=${serverId.slice(0, 2)}…${serverId.slice(-2)} ` +
+        `paused=${state.paused} left=${state.left || '-'} ` +
+        `expiring=${state.expiring || '-'} cooldowns=${state.cooldowns.join(',') || '-'} ` +
+        REWARD_HOURS.map(r => `${r}h_link=${state.rewardLinks[r] ? 'yes' : 'no'}`).join(' '));
+      for (const reward of REWARD_HOURS) {
+        if (onlyReward && reward !== onlyReward) continue;
+        const link = state.rewardLinks[reward];
+        if (link) tasks.push({ account, serverUrl, reward, link });
+      }
+    }
+  }
+  return tasks;
+}
+
+async function collectTasks(onlyLine = null, onlyServerUrl = null, onlyReward = null) {
+  sh('sudo pkill -x openvpn || true', 15000);
+  await sleep(2000);
+  try {
+    return await collectTasksHttp(onlyLine, onlyServerUrl, onlyReward);
+  } catch (e) {
+    console.log(`hostrix-auto: http check FAIL (${String(e.message || e).slice(0, 140)}), fallback to browser`);
+    return collectTasksBrowser(onlyLine, onlyServerUrl, onlyReward);
+  }
 }
 
 function ensureVpnDeps() {
