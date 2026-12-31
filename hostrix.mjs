@@ -154,6 +154,7 @@ while (!destination && Date.now() < deadline && stuckSteps < 20) {
 }
 await page.screenshot({ path: 'hostrix-final.png' }).catch(() => {});
 
+let claimOk = false;
 if (destination && process.env.CLAIM === '1' && process.env.HOSTRIX_ACCOUNT) {
   // 领取: 断 VPN 用 runner 直连, 浏览器登录 Hostrix 后打开 destination 落地记账
   try {
@@ -194,13 +195,29 @@ if (destination && process.env.CLAIM === '1' && process.env.HOSTRIX_ACCOUNT) {
     await sleep(8000);
     console.log('claim after login url:', maskUrl(page.url()));
     console.log('claim after login text:', (await page.evaluate(() => document.body.innerText.replace(/\s+/g, ' ').slice(0, 300)).catch(() => '')));
+    if (/\/login/.test(page.url())) throw new Error('claim login failed (still on login page)');
     await page.goto(destination, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(e => console.log('claim goto destination:', e.message.slice(0, 120)));
     await sleep(6000);
     console.log('claim destination landed url:', maskUrl(page.url()));
     console.log('claim destination text:', (await page.evaluate(() => document.body.innerText.replace(/\s+/g, ' ').slice(0, 400)).catch(() => '')));
-    await page.goto('https://hostrix.website/dashboard', { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => {});
+    // 核验到账: 回服务器页看剩余时间 + 24h 冷却是否出现, 不能只看跳转成功
+    const dest = new URL(destination);
+    const serverPath = dest.pathname.split('/').slice(0, 3).join('/');
+    await page.goto(`${dest.origin}${serverPath}`, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => {});
     await sleep(4000);
-    console.log('claim dashboard text:', (await page.evaluate(() => document.body.innerText.replace(/\s+/g, ' ').slice(0, 500)).catch(() => '')));
+    const verify = await page.evaluate(() => {
+      const text = document.body ? document.body.innerText.replace(/\s+/g, ' ') : '';
+      return {
+        expiring: text.match(/expiring in ([^.]+)/i)?.[1]?.trim() || null,
+        left: text.match(/(\d+h left)/i)?.[1] || null,
+        cooldown: text.match(/next redemption:\s*\(([^)]+)\)/i)?.[1]?.trim() || null,
+        paused: /free server is paused/i.test(text),
+      };
+    }).catch(() => ({}));
+    console.log('claim verify:', JSON.stringify(verify));
+    claimOk = !!verify.cooldown ||
+      (!!verify.expiring && !/^0 Hours 0 Minutes/i.test(verify.expiring));
+    console.log(claimOk ? 'CLAIM_VERIFIED' : 'CLAIM_NOT_VERIFIED');
   } catch (e) {
     console.log('claim error:', String(e).slice(0, 200));
   }
@@ -219,6 +236,10 @@ if (destination) {
     .map(s => s.length > 12 ? `<${charset(s)} len=${s.length} ${s.slice(0, 2)}…${s.slice(-2)}>` : s).join(' / '));
   for (const [k, v] of x.searchParams) {
     console.log(`param ${k}: len=${v.length} charset=${charset(v)} head=${v.slice(0, 2)} tail=${v.slice(-2)}`);
+  }
+  if (process.env.CLAIM === '1' && process.env.HOSTRIX_ACCOUNT && !claimOk) {
+    console.log('DESTINATION_FOUND_BUT_CLAIM_NOT_VERIFIED');
+    process.exit(3);
   }
 } else {
   console.log('DESTINATION_NOT_FOUND');
