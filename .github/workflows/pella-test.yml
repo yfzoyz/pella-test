@@ -6,7 +6,7 @@ on:
       mode:
         description: 'probe=查原始JSON泄漏 / resolve=走广告链提取renewId / both'
         type: choice
-        options: [auto, probe, resolve, claim, bypass, both, hostrix]
+        options: [auto, probe, resolve, claim, bypass, both, hostrix, hostrix-auto]
         default: probe
       short_link:
         description: '广告短链 (resolve 模式必填, 如 https://srnky.com/xxxx)'
@@ -44,7 +44,7 @@ jobs:
         run: npm install puppeteer-core puppeteer-extra puppeteer-extra-plugin-stealth undici --no-save
 
       - name: 启动 VPNGate 出口 (OpenVPN)
-        if: inputs.egress == 'vpngate' || github.event_name == 'schedule' || inputs.mode == 'auto'
+        if: inputs.mode != 'hostrix-auto' && (inputs.egress == 'vpngate' || github.event_name == 'schedule' || inputs.mode == 'auto')
         env:
           VPNGATE_SUB_URL: ${{ secrets.VPNGATE_SUB_URL }}
           VPNGATE_OFFSET: ${{ inputs.vpngate_offset }}
@@ -103,6 +103,19 @@ jobs:
         run: |
           google-chrome --version || true
           xvfb-run -a -s "-screen 0 1280x800x24" node hostrix.mjs
+
+      - name: hostrix-auto 自动续期 (CF Worker 定时触发)
+        if: inputs.mode == 'hostrix-auto'
+        env:
+          HOSTRIX_ACCOUNT: ${{ secrets.HOSTRIX_ACCOUNT }}
+          VPNGATE_SUB_URL: ${{ secrets.VPNGATE_SUB_URL }}
+          VPNGATE_OFFSET: ${{ inputs.vpngate_offset }}
+          HOSTRIX_REWARD_HOURS: '24'
+          CHROME_PATH: /usr/bin/google-chrome
+          HEADED: '1'
+        run: |
+          google-chrome --version || true
+          xvfb-run -a -s "-screen 0 1280x800x24" node hostrix_auto.mjs
 
       - name: auto 定时自动领取
         if: inputs.mode == 'auto' || github.event_name == 'schedule'
