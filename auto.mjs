@@ -7,8 +7,7 @@ import { readFileSync, existsSync } from 'node:fs';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const API = 'https://api.pella.app';
 const V = '__clerk_api_version=2025-11-10&_clerk_js_version=5.125.3';
-const MAX_ATTEMPTS = Number(process.env.ATTEMPTS || 3);
-const EGRESS = process.env.EGRESS || 'vpngate';
+const MAX_ATTEMPTS = 3;
 
 function sh(cmd, timeout = 20000) {
   try { execSync(cmd, { timeout, stdio: 'pipe' }); return true; }
@@ -33,7 +32,7 @@ async function login(email, password) {
 
 async function collectLinks() {
   // 领取/登录经 VPNGate 隧道会超时, 先断 VPN 直连拿链接
-  if (EGRESS === 'vpngate') sh('sudo pkill -x openvpn || true', 15000);
+  sh('sudo pkill -x openvpn || true', 15000);
   await sleep(3000);
   const lines = (process.env.PELLA_ACCOUNT || '').split('\n').map(s => s.trim()).filter(Boolean);
   const tasks = [];
@@ -56,7 +55,7 @@ async function collectLinks() {
       const links = det?.renew_links || det?.server?.renew_links || srv.renew_links || [];
       for (const l of links) {
         console.log(`auto: link host=${safeHost(l.link)} reward=${l.reward} claimed=${l.claimed}`);
-        if ((!l.claimed || process.env.INCLUDE_CLAIMED === '1') && l.link) tasks.push({ link: l.link, reward: l.reward, accountLine: line, id: l.id || '', serverId: srv.id });
+        if (!l.claimed && l.link) tasks.push({ link: l.link, reward: l.reward, accountLine: line });
       }
     }
   }
@@ -66,7 +65,6 @@ async function collectLinks() {
 function safeHost(u) { try { return new URL(u).hostname; } catch { return '?'; } }
 
 async function ensureVpn(attempt) {
-  if (EGRESS !== 'vpngate') { console.log('auto: egress=' + EGRESS + ' proxy=' + (process.env.PROXY_SERVER || 'direct')); return true; }
   // attempt 1 用 workflow 已连节点对应的 config 重连; 后续 attempt 重跑 setup 换节点
   if (attempt > 1 && process.env.VPNGATE_SUB_URL) {
     console.log(`auto: re-run setup_vpngate for a fresh node (attempt ${attempt})`);
@@ -93,8 +91,8 @@ async function ensureVpn(attempt) {
 
 function runChild(cmd, args, env, timeoutMs) {
   return new Promise(resolve => {
-    const child = spawn(cmd, args, { env, stdio: 'inherit', detached: true });
-    const timer = setTimeout(() => { console.log(`auto: child timeout ${timeoutMs}ms, kill`); try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); } }, timeoutMs);
+    const child = spawn(cmd, args, { env, stdio: 'inherit' });
+    const timer = setTimeout(() => { console.log(`auto: child timeout ${timeoutMs}ms, kill`); child.kill('SIGKILL'); }, timeoutMs);
     child.on('error', () => { clearTimeout(timer); resolve(1); });
     child.on('close', code => { clearTimeout(timer); resolve(code ?? 1); });
   });
@@ -107,7 +105,6 @@ if (!tasks.length) { console.log('auto: nothing to claim, done'); process.exit(0
 let claimed = 0;
 for (const task of tasks) {
   console.log(`::add-mask::${task.link}`);
-  if (task.id) console.log(`::add-mask::${task.id}`);
   let done = false;
   for (let attempt = 1; attempt <= MAX_ATTEMPTS && !done; attempt++) {
     console.log(`auto: claim host=${safeHost(task.link)} reward=${task.reward} attempt ${attempt}/${MAX_ATTEMPTS}`);
@@ -115,15 +112,11 @@ for (const task of tasks) {
     const code = await runChild('xvfb-run', ['-a', '-s', '-screen 0 1280x800x24', 'node', 'resolve.mjs'], {
       ...process.env,
       SHORT_LINK: task.link,
-      LINK_ID: task.id || '',
-      SERVER_ID: task.serverId || '',
-      CLAIM: process.env.CLAIM ?? '1',
-      IS_PROXY: EGRESS,
+      CLAIM: '1',
+      IS_PROXY: 'vpngate',
       PELLA_ACCOUNT: task.accountLine,
       CHROME_PATH: process.env.CHROME_PATH || '/usr/bin/google-chrome',
       HEADED: '1',
-      STEALTH: '1',
-      UA_SPOOF: '1',
     }, 360000);
     console.log(`auto: resolve exit=${code}`);
     if (code === 0) { done = true; claimed++; }
