@@ -12,11 +12,12 @@ Pella 广告链自动领取 (GitHub Actions)。renewId 后端生成、只能走�
 
 ## Hostrix 自动续期 (Actions schedule 定时)
 - workflow `schedule: 7 * * * *` 每小时跑一次 hostrix-auto (只跑 Hostrix, 不跑 Pella auto)。
-- hostrix-auto: 直连登录查剩余时间/24h 冷却 -> 可领才取新鲜 24h cuty 链接
-  (href 每次渲染轮换) -> VPNGate 住宅出口 headed Chrome 走链 ->
+- hostrix-auto: 直连登录查剩余时间/冷却 -> 24h 与 32h 两条哪条可领就领哪条
+  (都可领依次领) -> 取新鲜 cuty 链接 (href 每次渲染轮换) ->
+  VPNGate 住宅出口 headed Chrome 走链 ->
   拦截 `/servers/{id}/renew/claim?t=...` (t 长 204) ->
-  断 VPN 直连登录领取 -> 核验 `Next redemption` 冷却出现才算成功; 失败重试 3 次换节点+新链接。
-- 冷却中直接结束不走链。只领 24h, 不动 32h。
+  断 VPN 直连登录领取 -> 核验该档链接消失且有剩余时间才算成功; 失败重试 3 次换节点+新链接。
+- 两条都在冷却中直接结束不走链。
 
 ## Secrets (Settings -> Secrets and variables -> Actions)
 - `PELLA_ACCOUNT`: `email-----password` (多账号多行, 同 worker 的 ACCOUNT 格式)
