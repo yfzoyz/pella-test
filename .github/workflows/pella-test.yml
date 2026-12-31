@@ -1,6 +1,10 @@
 name: pella-test
 
 on:
+  # Hostrix 自动续期: 每小时检查一次, 24h 冷却中只查状态不走链, 可领才走链领取。
+  # 注意 schedule 只跑 hostrix-auto, 不跑 Pella auto (Pella 定时已停, 不要恢复)。
+  schedule:
+    - cron: '7 * * * *'
   workflow_dispatch:
     inputs:
       mode:
@@ -44,7 +48,7 @@ jobs:
         run: npm install puppeteer-core puppeteer-extra puppeteer-extra-plugin-stealth undici --no-save
 
       - name: 启动 VPNGate 出口 (OpenVPN)
-        if: inputs.mode != 'hostrix-auto' && (inputs.egress == 'vpngate' || github.event_name == 'schedule' || inputs.mode == 'auto')
+        if: github.event_name != 'schedule' && inputs.mode != 'hostrix-auto' && (inputs.egress == 'vpngate' || inputs.mode == 'auto')
         env:
           VPNGATE_SUB_URL: ${{ secrets.VPNGATE_SUB_URL }}
           VPNGATE_OFFSET: ${{ inputs.vpngate_offset }}
@@ -104,8 +108,8 @@ jobs:
           google-chrome --version || true
           xvfb-run -a -s "-screen 0 1280x800x24" node hostrix.mjs
 
-      - name: hostrix-auto 自动续期 (CF Worker 定时触发)
-        if: inputs.mode == 'hostrix-auto'
+      - name: hostrix-auto 自动续期 (schedule 每小时触发)
+        if: inputs.mode == 'hostrix-auto' || github.event_name == 'schedule'
         env:
           HOSTRIX_ACCOUNT: ${{ secrets.HOSTRIX_ACCOUNT }}
           VPNGATE_SUB_URL: ${{ secrets.VPNGATE_SUB_URL }}
@@ -118,7 +122,7 @@ jobs:
           xvfb-run -a -s "-screen 0 1280x800x24" node hostrix_auto.mjs
 
       - name: auto 定时自动领取
-        if: inputs.mode == 'auto' || github.event_name == 'schedule'
+        if: inputs.mode == 'auto'
         env:
           PELLA_ACCOUNT: ${{ secrets.PELLA_ACCOUNT }}
           VPNGATE_SUB_URL: ${{ secrets.VPNGATE_SUB_URL }}
