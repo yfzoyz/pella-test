@@ -114,7 +114,7 @@ jobs:
           HOSTRIX_ACCOUNT: ${{ secrets.HOSTRIX_ACCOUNT }}
           VPNGATE_SUB_URL: ${{ secrets.VPNGATE_SUB_URL }}
           VPNGATE_OFFSET: ${{ inputs.vpngate_offset }}
-          HOSTRIX_REWARD_HOURS: '24'
+          HOSTRIX_REWARD_HOURS: '24,32'
           CHROME_PATH: /usr/bin/google-chrome
           HEADED: '1'
         run: |
