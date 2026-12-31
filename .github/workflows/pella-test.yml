@@ -6,7 +6,7 @@ on:
       mode:
         description: 'probe=查原始JSON泄漏 / resolve=走广告链提取renewId / both'
         type: choice
-        options: [auto, probe, probe_one, resolve, claim, bypass, both, hidden, hash, routes, apikey, claimweb]
+        options: [auto, probe, resolve, claim, bypass, both, hostrix]
         default: probe
       short_link:
         description: '广告短链 (resolve 模式必填, 如 https://srnky.com/xxxx)'
@@ -29,22 +29,6 @@ on:
         description: 'VPNGate 节点偏移 (换出口节点用)'
         type: string
         default: '0'
-      include_claimed:
-        description: 'auto 时连已领链接也走 (hash 样本测试)'
-        type: boolean
-        default: false
-      claim:
-        description: 'auto 走通后是否 API 领取 (样本测试设 false)'
-        type: boolean
-        default: true
-      attempts:
-        description: 'auto 每条链接尝试次数'
-        type: string
-        default: '3'
-      cuty_cdp:
-        description: 'cuty 走 CDP Mode 路径'
-        type: boolean
-        default: false
 
 jobs:
   test:
@@ -57,14 +41,10 @@ jobs:
           node-version: '20'
 
       - name: 安装依赖
-        run: |
-          npm install puppeteer-core puppeteer-extra puppeteer-extra-plugin-stealth undici --no-save
-          python3 -m pip install --quiet seleniumbase
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb python3-tk python3-dev > /dev/null
+        run: npm install puppeteer-core puppeteer-extra puppeteer-extra-plugin-stealth undici --no-save
 
       - name: 启动 VPNGate 出口 (OpenVPN)
-        if: inputs.egress == 'vpngate' || github.event_name == 'schedule'
+        if: inputs.egress == 'vpngate' || github.event_name == 'schedule' || inputs.mode == 'auto'
         env:
           VPNGATE_SUB_URL: ${{ secrets.VPNGATE_SUB_URL }}
           VPNGATE_OFFSET: ${{ inputs.vpngate_offset }}
@@ -112,46 +92,15 @@ jobs:
           google-chrome --version || true
           xvfb-run -a -s "-screen 0 1280x800x24" node resolve.mjs
 
-      - name: probe one real link
-        if: inputs.mode == 'probe_one'
+      - name: hostrix cuty 链拦截回跳
+        if: inputs.mode == 'hostrix'
         env:
-          PELLA_ACCOUNT: ${{ secrets.PELLA_ACCOUNT }}
+          SHORT_LINK: ${{ inputs.short_link }}
           CHROME_PATH: /usr/bin/google-chrome
           HEADED: '1'
         run: |
-          xvfb-run -a -s "-screen 0 1280x800x24" node probe_one.mjs
-
-      - name: hidden 隐藏接口探针
-        if: inputs.mode == 'hidden'
-        env:
-          PELLA_ACCOUNT: ${{ secrets.PELLA_ACCOUNT }}
-        run: node probe_hidden.mjs
-
-      - name: hash renewId 对验
-        if: inputs.mode == 'hash'
-        env:
-          PELLA_ACCOUNT: ${{ secrets.PELLA_ACCOUNT }}
-          RENEWID_CUTY: ${{ secrets.RENEWID_CUTY }}
-          RENEWID_SRNKY: ${{ secrets.RENEWID_SRNKY }}
-        run: node hashcheck.mjs
-
-      - name: routes 隐藏路由探针
-        if: inputs.mode == 'routes'
-        env:
-          PELLA_ACCOUNT: ${{ secrets.PELLA_ACCOUNT }}
-        run: node probe_routes.mjs
-
-      - name: apikey v1/mcp 工具面探针
-        if: inputs.mode == 'apikey'
-        env:
-          PELLA_ACCOUNT: ${{ secrets.PELLA_ACCOUNT }}
-        run: node probe_apikey.mjs
-
-      - name: claimweb Web型直领
-        if: inputs.mode == 'claimweb'
-        env:
-          PELLA_ACCOUNT: ${{ secrets.PELLA_ACCOUNT }}
-        run: node claim_web.mjs
+          google-chrome --version || true
+          xvfb-run -a -s "-screen 0 1280x800x24" node hostrix.mjs
 
       - name: auto 定时自动领取
         if: inputs.mode == 'auto' || github.event_name == 'schedule'
@@ -160,19 +109,6 @@ jobs:
           VPNGATE_SUB_URL: ${{ secrets.VPNGATE_SUB_URL }}
           CAPSOLVER_KEY: ${{ secrets.CAPSOLVER_KEY }}
           CHROME_PATH: /usr/bin/google-chrome
-          EGRESS: ${{ inputs.egress || 'vpngate' }}
-          INCLUDE_CLAIMED: ${{ inputs.include_claimed && '1' || '0' }}
-          CLAIM: ${{ inputs.claim == false && '0' || '1' }}
-          ATTEMPTS: ${{ inputs.attempts || '3' }}
-          CUTY_CDP: ${{ inputs.cuty_cdp && '1' || '0' }}
         run: |
           google-chrome --version || true
           node auto.mjs
-
-      - name: upload screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: screenshots
-          path: screenshots/
-          if-no-files-found: ignore
