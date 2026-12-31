@@ -1,0 +1,17 @@
+name = "hostrix-renew"
+main = "_worker.js"
+compatibility_date = "2025-01-01"
+workers_dev = true
+
+# 每小时第 7 分钟检查一次: 24h 冷却中只查状态不触发 Actions,
+# 可领了才触发 GitHub Actions 走 cuty 链领取。
+[triggers]
+crons = ["7 * * * *"]
+
+[vars]
+GH_REPO = "yfzoyz/pella-test"
+GH_WORKFLOW = "pella-test.yml"
+GH_REF = "main"
+
+# Secrets 用 wrangler secret put 或面板设置, 不要写进本文件:
+#   PASSWORD, ACCOUNT, GH_TOKEN, TG_BOT_TOKEN, TG_CHAT_ID
