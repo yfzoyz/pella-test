@@ -96,6 +96,8 @@ jobs:
         if: inputs.mode == 'hostrix'
         env:
           SHORT_LINK: ${{ inputs.short_link }}
+          HOSTRIX_ACCOUNT: ${{ secrets.HOSTRIX_ACCOUNT }}
+          CLAIM: '1'
           CHROME_PATH: /usr/bin/google-chrome
           HEADED: '1'
         run: |
