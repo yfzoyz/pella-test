@@ -1,10 +1,8 @@
 name: pella-test
 
 on:
-  # Hostrix 自动续期: 每小时检查一次, 24h 冷却中只查状态不走链, 可领才走链领取。
-  # 注意 schedule 只跑 hostrix-auto, 不跑 Pella auto (Pella 定时已停, 不要恢复)。
-  schedule:
-    - cron: '7 * * * *'
+  # Hostrix 自动续期: 由 Cronhub 每小时 dispatch (mode=hostrix-auto), 不用 GitHub schedule
+  # (schedule 实际 5-8 小时才跑一轮且宕机时假成功)。Pella 定时已停, 不要恢复。
   workflow_dispatch:
     inputs:
       mode:
