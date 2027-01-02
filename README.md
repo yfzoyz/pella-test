@@ -10,8 +10,8 @@ Pella 广告链自动领取 (GitHub Actions)。renewId 后端生成、只能走�
   拿到 destination 后断 VPN 直连 POST /server/renew 领取 -> 汇总 claimed x/y
 - 已领的自动跳过; 没有未领链接直接结束。
 
-## Hostrix 自动续期 (Actions schedule 定时)
-- workflow `schedule: 7 * * * *` 每小时跑一次 hostrix-auto (只跑 Hostrix, 不跑 Pella auto)。
+## Hostrix 自动续期 (Cronhub 每小时 dispatch)
+- Cronhub 每小时 dispatch workflow (mode=hostrix-auto, 只跑 Hostrix, 不跑 Pella auto); GitHub schedule 已移除 (实际 5-8 小时才跑一轮)。
 - hostrix-auto: HTTP 直连登录查剩余时间/冷却 (检查不启动浏览器, 失败才兜底浏览器收集)
   -> 24h 与 32h 两条哪条可领就领哪条
   (都可领依次领) -> 取新鲜 cuty 链接 (href 每次渲染轮换) ->
